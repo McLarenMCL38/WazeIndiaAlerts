@@ -40,7 +40,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 BASE_DIR = Path(__file__).resolve().parent
 ALERTS_JSON_PATH = BASE_DIR / "alerts.json"
-STATE_FILE_PATH = BASE_DIR / "bot_state.json"
+STATE_FILE_PATH = BASE_DIR / "data" / "bot_state.json"
+LEGACY_ROOT_STATE_PATH = BASE_DIR / "bot_state.json"
 
 
 def load_env(env_path: Path = BASE_DIR / ".env") -> None:
@@ -1042,14 +1043,32 @@ def to_compact_state_record(ev: dict, now_sec: int) -> dict:
 
 
 def load_state() -> dict:
-    if STATE_FILE_PATH.exists():
-        try:
-            with open(STATE_FILE_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    return data
-        except Exception as e:
-            print(f"[WARN] Could not read state file {STATE_FILE_PATH}: {e}", file=sys.stderr)
+    """
+    Load state from `data/bot_state.json` or `bot_state.json`, preferring whichever
+    has already been upgraded to `compiled_v2_seeded` and has the newest fetch count.
+    """
+    candidates: list[dict] = []
+    for p in (STATE_FILE_PATH, LEGACY_ROOT_STATE_PATH):
+        if p.exists():
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        candidates.append(data)
+            except Exception as e:
+                print(f"[WARN] Could not read state file {p}: {e}", file=sys.stderr)
+
+    if candidates:
+        candidates.sort(
+            key=lambda d: (
+                1 if d.get("compiled_v2_seeded") else 0,
+                int(d.get("last_batch_sent_at") or 0),
+                int(d.get("total_fetches") or 0),
+            ),
+            reverse=True,
+        )
+        return candidates[0]
+
     return {
         "seeded": False,
         "compiled_v2_seeded": False,
@@ -1064,11 +1083,13 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    STATE_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = STATE_FILE_PATH.with_suffix(".tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, separators=(",", ":"))
-    tmp_path.replace(STATE_FILE_PATH)
+    """Persist state to both `data/bot_state.json` and `bot_state.json` so workflow commits always capture it."""
+    serialized = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+    for target in (STATE_FILE_PATH, LEGACY_ROOT_STATE_PATH):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = target.with_suffix(".tmp")
+        tmp_path.write_text(serialized, encoding="utf-8")
+        tmp_path.replace(target)
 
 
 def write_webpage_payload(payload: dict) -> None:
@@ -1541,14 +1562,109 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
     return True
 
 
+def run_test_digest_now(use_mock: bool = False) -> bool:
+    """
+    Fetch twice (30s apart) to verify active persistence across 2 pings and
+    immediately dispatch a live Regional Digest to Telegram, seeding older
+    baseline items cleanly in state.
+    """
+    state = load_state()
+    now_sec = int(time.time())
+    now_ms = now_sec * 1000
+
+    raw_1 = build_mock_feed(1) if use_mock else fetch_combined_feeds()
+    p1 = normalize_feed(raw_1)
+    cands_1 = {e["trackingKey"]: e for e in p1["events"] if is_telegram_candidate(e)}
+
+    if not use_mock:
+        time.sleep(20)
+
+    now_sec_2 = int(time.time())
+    raw_2 = build_mock_feed(2) if use_mock else fetch_combined_feeds()
+    p2 = normalize_feed(raw_2)
+    write_webpage_payload(p2)
+    cands_2 = {e["trackingKey"]: e for e in p2["events"] if is_telegram_candidate(e)}
+
+    persisted_keys = set(cands_1.keys()) & set(cands_2.keys())
+    persisted_events = [cands_2[k] for k in persisted_keys]
+
+    # Pick recent short-term live incidents (<3h old); fallback to top 8 newest short-term incidents
+    recent = [
+        e for e in persisted_events
+        if not e.get("isLongTerm") and e.get("pubMillis") and (now_ms - int(e["pubMillis"])) <= 3 * 3600 * 1000
+    ]
+    if not recent:
+        short_term = [e for e in persisted_events if not e.get("isLongTerm")]
+        short_term.sort(key=lambda e: -(int(e.get("pubMillis") or 0)))
+        recent = short_term[:8] or persisted_events[:8]
+
+    recent.sort(
+        key=lambda e: (
+            REGION_ORDER.index(e["region"]) if e.get("region") in REGION_ORDER else 9,
+            e.get("hubCity") or "",
+            CATEGORY_PRIORITY.get(e.get("type", ""), 9),
+            -int(e.get("pubMillis") or 0),
+        )
+    )
+
+    ping_counts = {e["trackingKey"]: 2 for e in recent}
+    sent = False
+    if recent:
+        sent = send_telegram_batch(
+            token=TELEGRAM_BOT_TOKEN,
+            chat_id=TELEGRAM_CHAT_ID,
+            qualified_alerts=recent,
+            ping_counts=ping_counts,
+            total_pings_in_window=2,
+            window_start_sec=now_sec,
+            now_sec=now_sec_2,
+        )
+
+    notified_uuids: dict[str, int] = {
+        uid: int(ts) for uid, ts in (state.get("notified_uuids") or {}).items()
+    }
+    alert_records: dict[str, dict] = dict(state.get("alert_records") or {})
+    for k, ev in cands_2.items():
+        alert_records[k] = to_compact_state_record(ev, now_sec_2)
+        pub = ev.get("pubMillis")
+        if pub and (now_ms - int(pub)) > INITIAL_SEED_MAX_AGE_MS:
+            notified_uuids[k] = now_sec_2
+    if sent:
+        for ev in recent:
+            notified_uuids[ev["trackingKey"]] = now_sec_2
+
+    state["seeded"] = True
+    state["compiled_v2_seeded"] = True
+    state["total_fetches"] = int(state.get("total_fetches") or 0) + 2
+    state["last_batch_sent_at"] = now_sec_2 if sent else int(state.get("last_batch_sent_at") or 0)
+    state["window_started_at"] = now_sec_2
+    state["window_pings"] = []
+    state["recent_pings"] = [
+        {"timestamp": now_sec, "uuids": sorted(cands_1.keys())},
+        {"timestamp": now_sec_2, "uuids": sorted(cands_2.keys())},
+    ]
+    state["alert_records"] = alert_records
+    state["notified_uuids"] = notified_uuids
+    save_state(state)
+    return sent
+
+
 def main() -> None:
     run_once = "--once" in sys.argv
+    test_digest = "--test-digest" in sys.argv or (os.getenv("RUN_MODE") or "").lower() == "send_test_digest_now"
     use_mock = "--mock" in sys.argv or (os.getenv("MOCK_MODE") or "").lower() == "true"
     force_batch = "--force-batch" in sys.argv or (os.getenv("FORCE_BATCH") or "").lower() == "true"
 
     if not WAZE_FEED_URL and not WAZE_ROW_FEED_URL and not use_mock:
         print("[FATAL] WAZE_FEED_URL is not configured in environment or .env.", file=sys.stderr)
         sys.exit(1)
+
+    if test_digest:
+        ok = run_test_digest_now(use_mock=use_mock)
+        if not ok:
+            print("[ERROR] Test digest failed to send to Telegram.", file=sys.stderr)
+            sys.exit(1)
+        return
 
     if run_once:
         run_cycle(use_mock=use_mock, force_batch=force_batch)
