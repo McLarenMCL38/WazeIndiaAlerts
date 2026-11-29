@@ -2,30 +2,32 @@ name: Fetch Waze Alerts (5m) & Telegram Batch (30m)
 
 on:
   schedule:
-    # Runs every 5 minutes (6 fetches per 30-minute Telegram batch window)
-    - cron: '*/5 * * * *'
+    # Wakes a continuous 5-minute poller loop so GitHub's cron queue throttling never skips 5m pings
+    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
-      force_batch:
-        description: 'Force Telegram batch check now (requires at least 2 recorded pings)'
+      run_mode:
+        description: 'Execution mode'
         required: false
-        default: 'false'
+        default: 'continuous_5m_poller'
         type: choice
         options:
-          - 'false'
-          - 'true'
+          - 'continuous_5m_poller'
+          - 'send_test_digest_now'
+          - 'single_5m_fetch'
 
 permissions:
   contents: write
 
 concurrency:
   group: waze-alerts-poller
-  cancel-in-progress: false
+  # Hand the baton cleanly to the newest run while preserving committed state in git
+  cancel-in-progress: true
 
 jobs:
   fetch-and-update:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 340
 
     steps:
       - name: Checkout repository
@@ -38,24 +40,54 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch Waze feed, update webpage JSON, and evaluate 30-min Telegram batch
+      - name: Configure Git committer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run Waze 5-minute fetcher & 30-minute Telegram regional digest
         env:
           WAZE_FEED_URL: ${{ secrets.WAZE_FEED_URL }}
           WAZE_ROW_FEED_URL: ${{ secrets.WAZE_ROW_FEED_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          FORCE_BATCH: ${{ inputs.force_batch || 'false' }}
-        run: python waze_alert_bot.py --once
-
-      - name: Commit and push updated live alerts & ping state
+          RUN_MODE: ${{ inputs.run_mode || 'continuous_5m_poller' }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add alerts.json alerts_data.js data/bot_state.json
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-          else
-            git commit -m "chore(data): update live Waze alerts ($(date -u +'%Y-%m-%d %H:%M UTC'))"
-            git pull --rebase --autostash
-            git push
+          commit_and_push() {
+            git add alerts.json
+            if [ -f data/bot_state.json ]; then git add data/bot_state.json; fi
+            if [ -f bot_state.json ]; then git add bot_state.json; fi
+            if git diff --cached --quiet; then
+              echo "No file changes to commit."
+            else
+              git commit -m "chore(data): update live Waze India alerts ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+              git push origin HEAD:main || (git fetch origin main && git reset --hard origin/main && python waze_alert_bot.py --once && git add alerts.json data/bot_state.json bot_state.json && git commit -m "chore(data): update live Waze India alerts" && git push origin HEAD:main)
+            fi
+          }
+
+          if [ "$RUN_MODE" = "send_test_digest_now" ]; then
+            echo "Running immediate 2-ping verified Telegram test digest..."
+            git fetch origin main && git reset --hard origin/main
+            python waze_alert_bot.py --test-digest
+            commit_and_push
+            exit 0
           fi
+
+          if [ "$RUN_MODE" = "single_5m_fetch" ]; then
+            git fetch origin main && git reset --hard origin/main
+            python waze_alert_bot.py --once
+            commit_and_push
+            exit 0
+          fi
+
+          # Default: Run up to 60 five-minute cycles (5 hours) inside this runner so
+          # GitHub's cron queue delays never break the 5-minute fetch / 30-minute digest cadence.
+          for cycle in $(seq 1 60); do
+            echo "=== Cycle $cycle / 60 ($(date -u +'%H:%M:%S UTC')) ==="
+            git fetch origin main && git reset --hard origin/main
+            python waze_alert_bot.py --once
+            commit_and_push
+            if [ "$cycle" -lt 60 ]; then
+              sleep 300
+            fi
+          done
