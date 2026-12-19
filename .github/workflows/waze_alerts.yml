@@ -1,3 +1,67 @@
+name: India Traffic Digest (10m Fetch & 2h Regional Digest)
+
+on:
+  schedule:
+    # Wakes the continuous 10-minute poller loop so GitHub's cron queue delays never drop fetches
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      run_mode:
+        description: 'Execution / Pause Control Mode'
+        required: false
+        default: 'continuous_10m_poller'
+        type: choice
+        options:
+          - 'continuous_10m_poller'
+          - 'send_test_digest_now'
+          - 'pause_telegram_1_week'
+          - 'pause_telegram_1_month'
+          - 'pause_everything_1_week'
+          - 'pause_everything_1_month'
+          - 'resume_alerts_now'
+          - 'single_10m_fetch'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: waze-alerts-poller
+  cancel-in-progress: true
+
+jobs:
+  fetch-and-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Configure Git committer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run India Traffic Digest (10m fetch / 2h digest / pause controls)
+        env:
+          WAZE_FEED_URL: ${{ secrets.WAZE_FEED_URL }}
+          WAZE_ROW_FEED_URL: ${{ secrets.WAZE_ROW_FEED_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PUBLIC_MAP_BASE_URL: ${{ secrets.PUBLIC_MAP_BASE_URL || 'https://mclarenmcl38.github.io/WazeIndiaAlerts/' }}
+          RUN_MODE: ${{ inputs.run_mode || 'continuous_10m_poller' }}
+        run: |
+          commit_and_push() {
+            git add alerts.json
+            if [ -f data/bot_state.json ]; then git add data/bot_state.json; fi
+            if [ -f bot_state.json ]; then git add bot_state.json; fi
             if git diff --cached --quiet; then
               echo "No file changes to commit."
             else
