@@ -1,28 +1,25 @@
 """
-Waze Partner Feed — Smart Compiled Live Map & Regional Telegram Digest (India)
+India Traffic Digest — Regional & City Road Intelligence Engine (v3.0)
 
-Transforms noisy raw Waze Partner Feed segment reports into concise, actionable
-regional & city-hub intelligence:
-1. Step 4 (Barricading Removal): Completely strips multi-year "due to barricading"
-   closures from both the live map and Telegram alerts.
-2. Step 1 (Duplicate Compilation): Spatially & semantically merges duplicate
-   reports and multi-segment closures/jams/events at the same location & type
-   into a single compiled incident with combined geometry and segment count.
-3. Step 3 (Long-Term Construction Corridors): Compiles highway/road construction
-   works per road stretch (up to 20 km corridor) and alerts Telegram AT MOST ONCE
-   using permanent stretch fingerprints.
-4. Step 2 (One-Time Hazard Suppression): Tracks hazards by spatial+subtype
-   location key (14-day rolling suppression) so multi-day potholes/hazards are
-   never repeated after their first alert.
-5. Regional & Nearest Major City Hub Intelligence: Maps every Indian coordinate
-   to its Region (North/South/West/East/Central/Northeast), State, and Nearest
-   Major City Hub, emitting a concise Regional & City Cumulative Digest on
-   Telegram every 30 minutes (for alerts persistent across >=2 pings & active
-   in the last 2 intervals).
+Credits:
+- Original Idea, Product Vision & Iterative Improvements: McLaren
+- Architecture, Spatial Clustering & Engineering: Antigravity AI
+
+ v3.0 Update Notes ("The Cutting-Chai & Peace-of-Mind Edition"):
+- Moved Telegram digests from frantic 30-min sprints to civilized 2-hour chai breaks
+  (12 fetches at 10-min intervals; an alert needs >=3 appearances + active at the finish line).
+- Installed a strict 22:00–07:00 IST Night Curfew so nobody's phone buzzes at 3 AM for a
+  lonely traffic cone—unless an area crosses >250% of its 7-day average or 15+ Wazers smash
+  thumbs-up on a genuine midnight Plot Twist.
+- Added 1-word Weekly (7d) & Monthly (30d) snooze switches right below (plus GitHub Actions
+  buttons) for when even the highways need a vacation.
+- Swept all backstage nerd jargon ([2 segs merged], fetch counts, "Compiled") under the rug,
+  rolled minor city potholes into single-line city map links, and taught the bot proper Desi
+  commuter humour.
 """
 
-import html
 import hashlib
+import html
 import json
 import math
 import os
@@ -34,6 +31,20 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+# ==============================================================================
+# EASY PAUSE CONTROLS — Change right here in code (or use GitHub Actions menu)
+#
+#   ALERT_PAUSE_MODE : "ACTIVE"        -> Normal operation
+#                      "PAUSE_WEEK"    -> Pauses for 7 days, then auto-resumes!
+#                      "PAUSE_MONTH"   -> Pauses for 30 days, then auto-resumes!
+#                      "PAUSE_FOREVER" -> Pauses until set back to "ACTIVE"
+#
+#   PAUSE_SCOPE      : "TELEGRAM_ONLY" -> Pauses Telegram; live webpage keeps updating
+#                      "EVERYTHING"    -> Stops both Telegram and webpage data fetches
+# ==============================================================================
+ALERT_PAUSE_MODE = "ACTIVE"
+PAUSE_SCOPE = "TELEGRAM_ONLY"
 
 # Indian Standard Time (IST = UTC + 5:30)
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -69,23 +80,35 @@ WAZE_FEED_URL = (os.getenv("WAZE_FEED_URL") or "").strip()
 WAZE_ROW_FEED_URL = (os.getenv("WAZE_ROW_FEED_URL") or "").strip()
 TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
 TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+PUBLIC_MAP_BASE_URL = (
+    os.getenv("PUBLIC_MAP_BASE_URL") or "https://mclarenmcl38.github.io/WazeIndiaAlerts/"
+).strip()
 
-POLL_INTERVAL_SECONDS = int(os.getenv("POLL_INTERVAL") or "300")
-BATCH_WINDOW_MINUTES = int(os.getenv("BATCH_WINDOW_MINUTES") or "30")
-BATCH_TARGET_PINGS = int(os.getenv("BATCH_TARGET_PINGS") or "6")
-MIN_OCCURRENCES_IN_WINDOW = int(os.getenv("MIN_OCCURRENCES_IN_WINDOW") or "2")
+# 2-Hour Digest Window = 12 fetches at 10-minute (600s) intervals, >=3 repeats
+POLL_INTERVAL_SECONDS = int(os.getenv("POLL_INTERVAL") or "600")
+BATCH_WINDOW_MINUTES = int(os.getenv("BATCH_WINDOW_MINUTES") or "120")
+BATCH_TARGET_PINGS = int(os.getenv("BATCH_TARGET_PINGS") or "12")
+MIN_OCCURRENCES_IN_WINDOW = int(os.getenv("MIN_OCCURRENCES_IN_WINDOW") or "3")
 TELEGRAM_ALERT_TYPES_RAW = (os.getenv("TELEGRAM_ALERT_TYPES") or "ALL").strip().upper()
 INDIA_ONLY_STRICT = (os.getenv("INDIA_ONLY") or "false").strip().lower() == "true"
 
+# Night Quiet Time (22:00 to 07:00 IST) — Strict Surge-Only Thresholds
+QUIET_START_HOUR_IST = int(os.getenv("QUIET_START_HOUR_IST") or "22")
+QUIET_END_HOUR_IST = int(os.getenv("QUIET_END_HOUR_IST") or "7")
+NIGHT_SURGE_MULTIPLIER = float(os.getenv("NIGHT_SURGE_MULTIPLIER") or "2.5")  # > 250% of 7-day avg
+NIGHT_SURGE_MIN_HUB_COUNT = int(os.getenv("NIGHT_SURGE_MIN_HUB_COUNT") or "4")
+NIGHT_EMERGENCY_THUMBS_UP = int(os.getenv("NIGHT_EMERGENCY_THUMBS_UP") or "15")
+WEEKLY_HISTORY_MAX_SAMPLES = 168  # 168 hourly snapshots = rolling 7 days
+
 MIN_MAP_JAM_LEVEL = int(os.getenv("MIN_MAP_JAM_LEVEL") or "4")
 MIN_MAP_JAM_DELAY_SEC = int(os.getenv("MIN_MAP_JAM_DELAY_SEC") or "180")
-MAX_DETAILED_PER_BATCH = int(os.getenv("MAX_ALERTS_PER_TELEGRAM_BATCH") or "25")
-INITIAL_SEED_MAX_AGE_MS = 60 * 60 * 1000
+MAX_MAJOR_LINES_PER_BATCH = int(os.getenv("MAX_ALERTS_PER_TELEGRAM_BATCH") or "22")
+INITIAL_SEED_MAX_AGE_MS = 2 * 3600 * 1000  # 2-hour baseline window on cold start
 
 # Retention windows for one-time suppression
 STANDARD_NOTIFIED_TTL_SEC = 72 * 3600       # 3 days for short-lived incidents
-HAZARD_SUPPRESS_TTL_SEC = 14 * 86400        # 14 days for potholes/hazards (Step 2)
-LONG_TERM_CLOSURE_TTL_SEC = 90 * 86400      # 90 days for construction stretches (Step 3)
+HAZARD_SUPPRESS_TTL_SEC = 14 * 86400        # 14 days for potholes/hazards
+LONG_TERM_CLOSURE_TTL_SEC = 90 * 86400      # 90 days for construction stretches
 
 INDIA_LAT_MIN, INDIA_LAT_MAX = 6.0, 38.0
 INDIA_LON_MIN, INDIA_LON_MAX = 68.0, 98.0
@@ -121,6 +144,39 @@ REGION_ORDER = [
     "East India",
     "Central India",
     "Northeast India",
+]
+
+# Rotating Desi Commuter Humour & Road Quips (keyed by dominant road mood)
+DESI_QUIPS_CALM = [
+    "☕ Chai-o-Meter: Suspiciously clear highways—someone check if today is an unannounced bank holiday.",
+    "🟢 Smooth sailing across most corridors. Your horn can take a well-earned nap.",
+    "🫖 Fewer roadblocks than a Sunday 6 AM filter-kaapi run. Enjoy it while it lasts!",
+    "🌿 Roads behaving remarkably well right now—even Silk Board & Western Express are acting polite.",
+]
+
+DESI_QUIPS_MODERATE = [
+    "☕ Chai-o-Meter: Classic Indian rush—delays currently measured in cups of cutting chai, not minutes.",
+    "🛺 Standard Desi obstacle course active: keep your playlist long and your clutch foot strong.",
+    "🚦 Moving at majestic GT Road baraat speed in a few pockets—plan a 10-minute buffer.",
+    "📻 Just enough congestion for two extra Kishore Kumar / A.R. Rahman tracks on the commute.",
+]
+
+DESI_QUIPS_HEAVY = [
+    "🔥 Peak Chakka-Jam energy out there—techies are officially taking standup calls from the flyover.",
+    "☕ Chai-o-Meter maxed out: brew a flask before merging onto the ring road.",
+    "🐢 Certain stretches moving slower than a Monday morning queue at Dadar station.",
+    "🛑 Heavy corridor bottlenecks active—check your city section below before trusting muscle memory.",
+]
+
+DESI_QUIPS_POTHOLE = [
+    "🌕 Lunar-crater obstacle course spotted—free suspension workout courtesy of local potholes.",
+    "🕳️ Pothole patrol active: dodge left, dodge right, and guard your wheel alignment.",
+    "🚧 Fresh road hazards logged below—because Indian roads love keeping drivers on their toes.",
+]
+
+DESI_QUIPS_NIGHT_SURGE = [
+    "🌙 Late-Night Surge Alert: Unusual road activity broke through the 10 PM–7 AM quiet curfew.",
+    "🦉 Midnight Highway Watch: High-impact disruption verified by multiple night commuters.",
 ]
 
 # 68 Major Indian Metro & Regional Hubs: (Hub Name, State, Region, Lat, Lon)
@@ -238,7 +294,6 @@ GENERIC_ROADS = {"", "unnamed road", "unnamed corridor", "service rd", "service 
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Fast great-circle distance in kilometers."""
     r = 6371.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp = math.radians(lat2 - lat1)
@@ -248,10 +303,8 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def resolve_nearest_hub(lat: float, lon: float) -> tuple[str, str, str, float]:
-    """Return (hub_city, state, region, dist_km) for any coordinate in India."""
     best_hub = ("India", "India", "Central India", 9999.0)
     for hub, state, region, hlat, hlon in INDIA_MAJOR_HUBS:
-        # Quick degree bounding pre-check before trig when far away
         if abs(lat - hlat) > 8.0 or abs(lon - hlon) > 8.0:
             continue
         d = haversine_km(lat, lon, hlat, hlon)
@@ -286,6 +339,11 @@ def build_waze_live_map_url(lat: float, lon: float) -> str:
 
 def build_waze_app_url(lat: float, lon: float) -> str:
     return f"https://waze.com/ul?ll={lat:.5f},{lon:.5f}&navigate=yes"
+
+
+def build_public_hub_url(hub_name: str) -> str:
+    base = PUBLIC_MAP_BASE_URL.rstrip("/") + "/"
+    return f"{base}?hub={urllib.parse.quote(hub_name)}"
 
 
 def pretty_subtype(subtype: str | None, alert_type: str | None) -> str:
@@ -327,7 +385,6 @@ def extract_alert_latlon(alert: dict) -> tuple[float | None, float | None]:
 
 
 def is_barricading(subtype: str | None, description: str | None) -> bool:
-    """Step 4: Identify multi-year 'road closed due to barricading' closures to drop completely."""
     combined = f"{subtype or ''} {description or ''}".lower()
     return "barricad" in combined
 
@@ -339,27 +396,22 @@ def is_long_term_construction(
     pub_millis: int | None,
     now_ms: int,
 ) -> bool:
-    """Step 3: Detect long-term or construction road closures."""
     if category != "ROAD_CLOSED":
         return False
-    st = (subtype or "").upper()
-    if "CONSTRUCTION" in st:
+    if "CONSTRUCTION" in (subtype or "").upper():
         return True
     desc_low = (description or "").lower()
     if any(kw in desc_low for kw in CONSTRUCTION_KEYWORDS):
         return True
-    # Closures active continuously for > 18 hours are long-term closures
     if pub_millis and (now_ms - int(pub_millis)) > 18 * 3600 * 1000:
         return True
     return False
 
 
 def normalize_road_key(street: str | None) -> str:
-    """Normalize highway/road names so 'NH 48', 'NH-48', and 'NH48 Service Rd' match."""
     s = (street or "").strip().lower()
     if s in GENERIC_ROADS:
         return ""
-    # Extract national/state highway or expressway code if present
     m = re.search(r"\b(nh|sh|ne|ah)[\s\-]*(\d+[a-z]?)\b", s)
     if m:
         return f"{m.group(1)}-{m.group(2)}"
@@ -370,7 +422,6 @@ def normalize_road_key(street: str | None) -> str:
 
 
 def normalize_project_signature(description: str | None) -> str:
-    """Extract canonical project signature for NHAI/MoRTH multi-segment descriptions."""
     d = (description or "").strip().lower()
     if not d or d in {
         "due to construction works",
@@ -382,7 +433,6 @@ def normalize_project_signature(description: str | None) -> str:
         "due to exhibition",
     }:
         return ""
-    # Strip boilerplate prefixes so minor wording variants of the same highway project merge
     d = re.sub(
         r"^(vup|lvup|underpass|black\s*spot)?\s*(long\s*term|permanent|identified\s*locations)?\s*"
         r"(rectification|construction)?\s*(of\s+\w+)?\s*(work\s+is\s+in\s+progress|work\s+in\s+progress|work\s+is\s+progress|working\s+in\s+progress)[.\s]*",
@@ -422,7 +472,7 @@ def fetch_single_feed(feed_url: str) -> dict:
     req = urllib.request.Request(
         feed_url,
         headers={
-            "User-Agent": "Mozilla/5.0 (compatible; WazePartnerClient/2.1)",
+            "User-Agent": "Mozilla/5.0 (compatible; IndiaTrafficDigest/3.0)",
             "Accept": "application/json",
         },
     )
@@ -480,29 +530,13 @@ def fetch_combined_feeds() -> dict:
 
 
 def should_merge_events(a: dict, b: dict) -> bool:
-    """
-    Determine whether two raw events belong to the same compiled incident/stretch:
-    - Must have the same high-level category (`ROAD_CLOSED`, `ACCIDENT`, `HAZARD`, `JAM`, `POLICE`).
-    - Step 3 (Long-Term / Construction Closures):
-      * Same non-empty highway/project signature within 45 km -> merge entire project stretch!
-      * Same normalized road/highway name within 20 km -> merge entire road stretch!
-      * Adjacent construction segments (even unnamed) within 3.0 km -> merge!
-    - Step 1 (Duplicate Reports & Multi-Segment Incidents/Events/Jams):
-      * Exact nearby location within 1.2 km of same type (merges opposite carriageways,
-        intersection approaches, duplicate pothole pins, Noida unnamed event segments) -> merge!
-      * Same specific event/project description within 8.0 km -> merge!
-      * Same normalized road/corridor name within 5.0 km -> merge!
-    """
     if a["type"] != b["type"]:
         return False
-
-    # Quick lat/lon bounding box reject (~45 km max = ~0.42 deg)
     if abs(a["lat"] - b["lat"]) > 0.45 or abs(a["lon"] - b["lon"]) > 0.45:
         return False
 
     dist_km = haversine_km(a["lat"], a["lon"], b["lat"], b["lon"])
 
-    # Same specific project/event description (e.g. "DUE TO CHANDIGARH CARNIVAL 2026" or NHAI pkg)
     proj_a = a.get("_projSig") or ""
     proj_b = b.get("_projSig") or ""
     if proj_a and proj_a == proj_b and dist_km <= 45.0:
@@ -512,36 +546,27 @@ def should_merge_events(a: dict, b: dict) -> bool:
     road_b = b.get("_roadKey") or ""
     same_named_road = bool(road_a and road_a == road_b)
 
-    # Step 3: Long-term / construction closures along a road stretch
     if a.get("isLongTerm") and b.get("isLongTerm"):
         if same_named_road and dist_km <= 20.0:
             return True
         if dist_km <= 3.0:
             return True
 
-    # Step 1: Same road corridor within 5 km (closures, jams, hazards on same highway stretch)
     if same_named_road and dist_km <= 5.0:
         return True
 
-    # Step 1: Duplicate reports at the same location & type (within 1.2 km; 0.8 km for distinct hazard subtypes)
     if a["type"] == "HAZARD" and a.get("subtypeLabel") != b.get("subtypeLabel"):
         return dist_km <= 0.6
     return dist_km <= 1.2
 
 
 def compute_stable_tracking_key(compiled_ev: dict) -> str:
-    """
-    Build a location-and-corridor-stable tracking key so Waze segment UUID churn
-    or repeat user taps on the same pothole/construction stretch do NOT look like
-    brand-new incidents.
-    """
     cat = compiled_ev["type"]
     road_key = compiled_ev.get("_roadKey") or ""
     proj_sig = compiled_ev.get("_projSig") or ""
     lat, lon = compiled_ev["lat"], compiled_ev["lon"]
 
     if cat == "ROAD_CLOSED" and compiled_ev.get("isLongTerm"):
-        # Coarse ~10 km grid or project signature for long-term construction stretches (Step 3)
         if proj_sig:
             digest = hashlib.sha1(proj_sig.encode("utf-8")).hexdigest()[:10]
             return f"lt_proj_{digest}_{round(lat, 1)}_{round(lon, 1)}"
@@ -550,18 +575,15 @@ def compute_stable_tracking_key(compiled_ev: dict) -> str:
         return f"lt_loc_{round(lat * 20) / 20:.2f}_{round(lon * 20) / 20:.2f}"
 
     if cat == "HAZARD":
-        # ~1.1 km spatial grid + subtype so repeat pothole/hazard reports over days match (Step 2)
         sub = re.sub(r"[^a-z0-9]+", "", (compiled_ev.get("subtypeLabel") or "hazard").lower())[:16]
         return f"haz_{sub}_{round(lat, 2):.2f}_{round(lon, 2):.2f}"
 
-    # Short-term closures, accidents, jams, police: ~1.1 km spatial + road key
     rk = re.sub(r"[^a-z0-9]+", "", road_key)[:16] or "pt"
     return f"inc_{cat.lower()}_{rk}_{round(lat, 2):.2f}_{round(lon, 2):.2f}"
 
 
 def compile_cluster(members: list[dict]) -> dict:
-    """Compile a connected cluster of 1..N raw Waze events into 1 clean cumulative event."""
-    # Pick representative primary member: prefer named street, rich description, newest report
+    """Merge duplicate & stretch segments into a clean public-ready road report."""
     def member_rank(m: dict) -> tuple:
         named = 0 if (m.get("street") or "").strip().lower() in GENERIC_ROADS else 1
         has_city = 0 if (m.get("city") or "") in {"", "India", "Partner Area"} else 1
@@ -572,14 +594,12 @@ def compile_cluster(members: list[dict]) -> dict:
     primary = ranked[0]
     count = len(members)
 
-    # Compute geographic center & span of the compiled stretch
     lats = [m["lat"] for m in members]
     lons = [m["lon"] for m in members]
     center_lat = round(sum(lats) / count, 5)
     center_lon = round(sum(lons) / count, 5)
     span_km = round(haversine_km(min(lats), min(lons), max(lats), max(lons)), 1) if count > 1 else 0.0
 
-    # Collect polyline segments (up to 15 polylines per compiled stretch to keep JSON compact)
     multi_lines: list[list[list[float]]] = []
     for m in members:
         c = m.get("coordinates") or []
@@ -606,24 +626,22 @@ def compile_cluster(members: list[dict]) -> dict:
     else:
         display_city = raw_city
 
+    # Clean public street & description (no raw "Compiled from X segments" jargon exposed)
     street = primary["street"]
-    if street.lower() in GENERIC_ROADS and count > 1:
-        street = f"Local Road Network ({count} segments)"
+    if street.lower() in GENERIC_ROADS:
+        street = f"{hub_city} Local Corridor" if raw_city in {"", "India", "Partner Area"} else f"{raw_city} Local Road"
     elif count > 1 and span_km >= 1.5:
         street = f"{street} ({span_km} km stretch)"
 
     base_desc = primary.get("desc") or ""
-    if count > 1:
-        compile_prefix = f"Compiled from {count} Waze reports"
-        if total_length_m >= 500:
-            compile_prefix += f" ({round(total_length_m / 1000, 1)} km)"
-        desc = f"{compile_prefix} • {base_desc}" if base_desc else f"{compile_prefix}."
+    if count > 1 and total_length_m >= 800 and f"{round(total_length_m / 1000, 1)} km" not in base_desc:
+        desc = f"{round(total_length_m / 1000, 1)} km affected stretch • {base_desc}" if base_desc else f"{round(total_length_m / 1000, 1)} km affected stretch."
     else:
         desc = base_desc
 
     subtype_label = primary.get("subtypeLabel") or CATEGORY_META[primary["type"]]["label"]
     if primary["type"] == "ROAD_CLOSED" and is_long_term and "Construction" not in subtype_label and "Event" not in subtype_label:
-        subtype_label = "Long-Term / Construction"
+        subtype_label = "Roadworks / Construction"
 
     compiled = {
         "id": primary["id"],
@@ -671,7 +689,6 @@ def compile_cluster(members: list[dict]) -> dict:
 
 
 def cluster_events(raw_events: list[dict]) -> list[dict]:
-    """Connected-component spatial/corridor clustering partitioned by event category."""
     by_cat: dict[str, list[dict]] = {}
     for ev in raw_events:
         by_cat.setdefault(ev["type"], []).append(ev)
@@ -680,7 +697,6 @@ def cluster_events(raw_events: list[dict]) -> list[dict]:
     for cat, items in by_cat.items():
         n = len(items)
         visited = [False] * n
-        # Sort by latitude so we can break early in the inner loop once delta_lat > 0.45 deg!
         items.sort(key=lambda e: e["lat"])
 
         for i in range(n):
@@ -693,7 +709,6 @@ def cluster_events(raw_events: list[dict]) -> list[dict]:
             while queue:
                 curr_idx = queue.pop()
                 curr = items[curr_idx]
-                # Scan backward and forward within +/- 0.45 deg latitude window
                 j = curr_idx - 1
                 while j >= 0 and (curr["lat"] - items[j]["lat"]) <= 0.45:
                     if not visited[j] and should_merge_events(curr, items[j]):
@@ -719,10 +734,6 @@ def normalize_feed(
     occurrence_lookup: dict[str, int] | None = None,
     filter_light_jams: bool = True,
 ) -> dict:
-    """
-    Normalize, filter barricades (Step 4), compile duplicate & stretch segments
-    (Steps 1 & 3), and enrich with Region + Nearest Major Indian City Hub.
-    """
     occurrence_lookup = occurrence_lookup or {}
     now_ms = int(time.time() * 1000)
     alerts = feed.get("alerts") or []
@@ -733,7 +744,6 @@ def normalize_feed(
     closure_alerts_by_uuid: dict[str, dict] = {}
     removed_barricades = 0
 
-    # 1. Process Raw Alerts
     for a in alerts:
         uid = str(a.get("uuid") or "").strip()
         if not uid:
@@ -741,7 +751,6 @@ def normalize_feed(
         raw_sub = (a.get("subtype") or "").strip()
         raw_desc = (a.get("reportDescription") or "").strip()
 
-        # Step 4: Completely remove 'road closed due to barricading'
         if is_barricading(raw_sub, raw_desc):
             removed_barricades += 1
             continue
@@ -795,7 +804,6 @@ def normalize_feed(
         if category == "ROAD_CLOSED":
             closure_alerts_by_uuid[uid] = ev
 
-    # 2. Process Blocked Segments & Standstill Traffic Jams
     for j in jams:
         j_uid = str(j.get("uuid") or j.get("id") or "").strip()
         if not j_uid:
@@ -814,7 +822,6 @@ def normalize_feed(
                     cause["coordinates"] = coords
                 if not cause["lengthMeters"]:
                     cause["lengthMeters"] = int(j.get("length") or 0)
-            # Note: if blocking_uuid belonged to a removed barricading alert, dropping here also hides its line!
             continue
 
         if filter_light_jams and not closed:
@@ -838,8 +845,8 @@ def normalize_feed(
         category = "ROAD_CLOSED" if closed else "JAM"
         eff_level = 5 if closed else max(1, min(lvl, 4))
         if closed:
-            desc = f"Road segment blocked ({length_m} m)."
-            sub_label = "Blocked Segment"
+            desc = f"Road stretch blocked ({length_m} m)."
+            sub_label = "Blocked Stretch"
         else:
             delay_min = max(1, round(delay / 60)) if delay >= 30 else 0
             delay_txt = f"+{delay_min} min delay" if delay_min else f"{delay}s delay"
@@ -874,7 +881,6 @@ def normalize_feed(
             "_projSig": "",
         })
 
-    # 3. Process Irregularities
     for irr in irrs:
         i_uid = str(irr.get("id") or irr.get("uuid") or "").strip()
         coords = to_latlng_list(irr.get("line"))
@@ -905,7 +911,7 @@ def normalize_feed(
             "city": city,
             "country": country,
             "inIndia": in_india,
-            "desc": f"Unusual congestion • {speed_kmh} km/h vs normal {reg_speed} km/h (+{delay // 60} min).",
+            "desc": f"Slowdown • {speed_kmh} km/h vs normal {reg_speed} km/h (+{delay // 60} min).",
             "reportDescription": "",
             "lat": lat,
             "lon": lon,
@@ -925,14 +931,11 @@ def normalize_feed(
         raw_events = india_raw
 
     raw_count_before_compile = len(raw_events)
-
-    # 4. Compile Duplicate Reports & Construction Stretches (Steps 1 & 3)
     events = cluster_events(raw_events)
 
     for e in events:
         e["occurrenceCount"] = occurrence_lookup.get(e["trackingKey"], 1)
 
-    # Prioritize live/short-term incidents above multi-month construction on the feed
     events.sort(
         key=lambda e: (
             1 if e.get("isLongTerm") else 0,
@@ -948,7 +951,6 @@ def normalize_feed(
     counts["LONG_TERM_CONSTRUCTION"] = sum(1 for e in events if e.get("isLongTerm"))
     counts["LIVE_SHORT_TERM"] = len(events) - counts["LONG_TERM_CONSTRUCTION"]
 
-    # Regional & Hub summaries for the Cumulative Dashboard
     region_counts: dict[str, int] = {r: 0 for r in REGION_ORDER}
     hub_counts: dict[str, int] = {}
     for e in events:
@@ -973,11 +975,12 @@ def normalize_feed(
         "isStale": False,
         "lastGoodAtMillis": now_ms,
         "lastGoodAtIST": format_ist(now_ms),
+        "barricadesRemoved": removed_barricades,
         "compilationStats": {
+            "removedBarricades": removed_barricades,
+            "activeIncidents": len(events),
             "rawEventsAfterBarricadeFilter": raw_count_before_compile,
             "compiledEvents": len(events),
-            "removedBarricades": removed_barricades,
-            "mergedDuplicatesAndSegments": max(0, raw_count_before_compile - len(events)),
         },
         "counts": counts,
         "regionCounts": region_counts,
@@ -990,11 +993,6 @@ def normalize_feed(
 
 
 def is_telegram_candidate(event: dict) -> bool:
-    """
-    Determine whether a compiled incident is eligible for Telegram batch alerts:
-    - Excludes passive speed jams & irregularities unless reported as a road alert or closure.
-    - Respects TELEGRAM_ALERT_TYPES filter if configured.
-    """
     if event.get("entityKind") == "jam" and event.get("type") != "ROAD_CLOSED":
         return False
     if event.get("entityKind") == "irregularity":
@@ -1006,12 +1004,6 @@ def is_telegram_candidate(event: dict) -> bool:
 
 
 def retention_ttl_for_key(key: str, rec: dict | None) -> int:
-    """
-    Apply category-specific suppression rules:
-    - Step 3: Long-term/construction road stretches (`lt_*` or `isLongTerm`) -> 90 days (alerted once).
-    - Step 2: Hazards (`haz_*` or `HAZARD`) -> 14 days (potholes not repeated across days).
-    - Standard short-term incidents -> 72 hours.
-    """
     if key.startswith("lt_") or (rec and rec.get("isLongTerm")):
         return LONG_TERM_CLOSURE_TTL_SEC
     if key.startswith("haz_") or (rec and rec.get("type") == "HAZARD"):
@@ -1035,6 +1027,7 @@ def to_compact_state_record(ev: dict, now_sec: int) -> dict:
         "state": ev.get("state"),
         "country": ev.get("country"),
         "reportDescription": ev.get("reportDescription") or "",
+        "thumbsUp": int(ev.get("thumbsUp") or 0),
         "lat": ev.get("lat"),
         "lon": ev.get("lon"),
         "pubMillis": ev.get("pubMillis"),
@@ -1042,11 +1035,25 @@ def to_compact_state_record(ev: dict, now_sec: int) -> dict:
     }
 
 
+def default_state() -> dict:
+    return {
+        "seeded": False,
+        "compiled_v2_seeded": False,
+        "paused_until": 0,
+        "pause_scope": "TELEGRAM_ONLY",
+        "code_pause_mode_applied": "ACTIVE",
+        "window_started_at": 0,
+        "last_batch_sent_at": 0,
+        "total_fetches": 0,
+        "window_pings": [],
+        "recent_pings": [],
+        "weekly_hub_samples": [],
+        "alert_records": {},
+        "notified_uuids": {},
+    }
+
+
 def load_state() -> dict:
-    """
-    Load state from `data/bot_state.json` or `bot_state.json`, preferring whichever
-    has already been upgraded to `compiled_v2_seeded` and has the newest fetch count.
-    """
     candidates: list[dict] = []
     for p in (STATE_FILE_PATH, LEGACY_ROOT_STATE_PATH):
         if p.exists():
@@ -1062,28 +1069,20 @@ def load_state() -> dict:
         candidates.sort(
             key=lambda d: (
                 1 if d.get("compiled_v2_seeded") else 0,
+                int(d.get("paused_until") or 0),
                 int(d.get("last_batch_sent_at") or 0),
                 int(d.get("total_fetches") or 0),
             ),
             reverse=True,
         )
-        return candidates[0]
+        merged = default_state()
+        merged.update(candidates[0])
+        return merged
 
-    return {
-        "seeded": False,
-        "compiled_v2_seeded": False,
-        "window_started_at": 0,
-        "last_batch_sent_at": 0,
-        "total_fetches": 0,
-        "window_pings": [],
-        "recent_pings": [],
-        "alert_records": {},
-        "notified_uuids": {},
-    }
+    return default_state()
 
 
 def save_state(state: dict) -> None:
-    """Persist state to both `data/bot_state.json` and `bot_state.json` so workflow commits always capture it."""
     serialized = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     for target in (STATE_FILE_PATH, LEGACY_ROOT_STATE_PATH):
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1111,24 +1110,190 @@ def mark_existing_payload_stale() -> None:
         print(f"[WARN] Could not mark existing alerts.json stale: {e}", file=sys.stderr)
 
 
+# ==============================================================================
+# PAUSE & NIGHT QUIET TIME (22:00 – 07:00 IST) CONTROLLERS
+# ==============================================================================
+
+def evaluate_pause_status(state: dict, now_sec: int) -> tuple[bool, str]:
+    """
+    Evaluate top-of-code `ALERT_PAUSE_MODE` and stored `paused_until` timer.
+    Returns `(is_paused, active_scope)` and auto-resumes cleanly once expired.
+    """
+    mode = (os.getenv("ALERT_PAUSE_MODE") or ALERT_PAUSE_MODE or "ACTIVE").strip().upper()
+    scope_cfg = (os.getenv("PAUSE_SCOPE") or PAUSE_SCOPE or "TELEGRAM_ONLY").strip().upper()
+    if scope_cfg not in {"TELEGRAM_ONLY", "EVERYTHING"}:
+        scope_cfg = "TELEGRAM_ONLY"
+
+    prev_applied = (state.get("code_pause_mode_applied") or "ACTIVE").strip().upper()
+
+    if mode == "ACTIVE":
+        if prev_applied != "ACTIVE":
+            state["paused_until"] = 0
+            state["code_pause_mode_applied"] = "ACTIVE"
+    elif mode == "PAUSE_FOREVER":
+        state["code_pause_mode_applied"] = "PAUSE_FOREVER"
+        state["pause_scope"] = scope_cfg
+        return True, scope_cfg
+    elif mode in {"PAUSE_WEEK", "PAUSE_MONTH"}:
+        if prev_applied != mode:
+            days = 7 if mode == "PAUSE_WEEK" else 30
+            state["paused_until"] = now_sec + days * 86400
+            state["pause_scope"] = scope_cfg
+            state["code_pause_mode_applied"] = mode
+
+    paused_until = int(state.get("paused_until") or 0)
+    if paused_until > now_sec:
+        active_scope = (state.get("pause_scope") or scope_cfg).strip().upper()
+        return True, active_scope
+
+    if paused_until > 0 and now_sec >= paused_until:
+        print("[RESUME] Scheduled pause window has expired — auto-resuming normal alerts!")
+        state["paused_until"] = 0
+    return False, scope_cfg
+
+
+def apply_pause_command(action: str, now_sec: int | None = None) -> None:
+    """Apply a 1-click GitHub Actions / CLI pause or resume command into bot_state.json."""
+    now_sec = now_sec if now_sec is not None else int(time.time())
+    state = load_state()
+    act = action.strip().lower()
+
+    if act == "resume_alerts_now":
+        state["paused_until"] = 0
+        state["code_pause_mode_applied"] = (ALERT_PAUSE_MODE or "ACTIVE").strip().upper()
+        print("[CONTROL] Alerts resumed immediately.")
+    elif act in {"pause_telegram_1_week", "pause_everything_1_week"}:
+        state["paused_until"] = now_sec + 7 * 86400
+        state["pause_scope"] = "EVERYTHING" if "everything" in act else "TELEGRAM_ONLY"
+        until_str = format_ist(state["paused_until"] * 1000)
+        print(f"[CONTROL] Paused ({state['pause_scope']}) for 1 week until {until_str}.")
+    elif act in {"pause_telegram_1_month", "pause_everything_1_month"}:
+        state["paused_until"] = now_sec + 30 * 86400
+        state["pause_scope"] = "EVERYTHING" if "everything" in act else "TELEGRAM_ONLY"
+        until_str = format_ist(state["paused_until"] * 1000)
+        print(f"[CONTROL] Paused ({state['pause_scope']}) for 1 month until {until_str}.")
+
+    save_state(state)
+
+
+def is_night_quiet_time(now_sec: int) -> bool:
+    """Return True if current IST time falls within Night Quiet Time (22:00–07:00 IST)."""
+    ist_dt = datetime.fromtimestamp(now_sec, tz=timezone.utc).astimezone(IST)
+    hr = ist_dt.hour
+    if QUIET_START_HOUR_IST > QUIET_END_HOUR_IST:
+        return hr >= QUIET_START_HOUR_IST or hr < QUIET_END_HOUR_IST
+    return QUIET_START_HOUR_IST <= hr < QUIET_END_HOUR_IST
+
+
+def record_weekly_hub_sample(state: dict, candidate_events: list[dict], now_sec: int) -> None:
+    """Record at most 1 compact per-hub count snapshot per hour over a rolling 7-day window."""
+    samples: list[dict] = list(state.get("weekly_hub_samples") or [])
+    cutoff = now_sec - 7 * 86400
+    samples = [s for s in samples if int(s.get("ts") or 0) >= cutoff]
+
+    if samples and (now_sec - int(samples[-1].get("ts") or 0)) < 3300:
+        state["weekly_hub_samples"] = samples[-WEEKLY_HISTORY_MAX_SAMPLES:]
+        return
+
+    hub_counts: dict[str, int] = {}
+    total_reports = 0
+    for ev in candidate_events:
+        w = max(1, int(ev.get("segmentCount") or 1))
+        total_reports += w
+        h = ev.get("hubCity") or ""
+        if h:
+            hub_counts[h] = hub_counts.get(h, 0) + w
+
+    samples.append({
+        "ts": now_sec,
+        "total": total_reports,
+        "hubs": hub_counts,
+    })
+    state["weekly_hub_samples"] = samples[-WEEKLY_HISTORY_MAX_SAMPLES:]
+
+
+def filter_night_surge_only(
+    qualified_alerts: list[dict],
+    current_candidate_events: list[dict],
+    weekly_samples: list[dict],
+) -> list[dict]:
+    """
+    Strict Night Quiet Time (22:00–07:00 IST) gate:
+    Only allow alerts through if:
+      1. Their City Hub's current road report volume exceeds 250% (2.5x) of its
+         rolling 7-day average (minimum 4 road reports in that hub), OR
+      2. An individual incident has >= 15 Wazer thumbs-up (`thumbsUp >= 15`).
+    """
+    # Compare against historical samples from before the current 2-hour window
+    latest_ts = int(weekly_samples[-1].get("ts") or 0) if weekly_samples else 0
+    hist = [s for s in weekly_samples if (latest_ts - int(s.get("ts") or 0)) >= 7200] or weekly_samples[:-1]
+
+    current_hub_totals: dict[str, int] = {}
+    for ev in current_candidate_events:
+        h = ev.get("hubCity") or ""
+        if h:
+            current_hub_totals[h] = current_hub_totals.get(h, 0) + max(1, int(ev.get("segmentCount") or 1))
+
+    surging_hubs: set[str] = set()
+    if hist:
+        n_hist = len(hist)
+        for hub, cur_cnt in current_hub_totals.items():
+            if cur_cnt < NIGHT_SURGE_MIN_HUB_COUNT:
+                continue
+            avg_cnt = sum(int((s.get("hubs") or {}).get(hub) or 0) for s in hist) / n_hist
+            baseline = max(avg_cnt, 1.5)
+            if cur_cnt > NIGHT_SURGE_MULTIPLIER * baseline:
+                surging_hubs.add(hub)
+
+    emergencies: list[dict] = []
+    for ev in qualified_alerts:
+        if int(ev.get("thumbsUp") or 0) >= NIGHT_EMERGENCY_THUMBS_UP:
+            emergencies.append(ev)
+        elif (ev.get("hubCity") or "") in surging_hubs:
+            emergencies.append(ev)
+
+    return emergencies
+
+
+# ==============================================================================
+# PUBLIC-FACING TELEGRAM DIGEST & DESI ROAD HUMOUR
+# ==============================================================================
+
+def select_desi_road_quip(qualified_alerts: list[dict], now_sec: int, night_surge: bool = False) -> str:
+    """Pick a context-appropriate, rotating Desi commuter one-liner."""
+    idx_seed = now_sec // 3600
+    if night_surge:
+        return DESI_QUIPS_NIGHT_SURGE[idx_seed % len(DESI_QUIPS_NIGHT_SURGE)]
+
+    total = len(qualified_alerts)
+    haz_count = sum(1 for e in qualified_alerts if e.get("type") == "HAZARD")
+    major_count = sum(1 for e in qualified_alerts if e.get("type") in {"ACCIDENT", "ROAD_CLOSED"})
+
+    if haz_count >= 4 and haz_count > major_count:
+        return DESI_QUIPS_POTHOLE[idx_seed % len(DESI_QUIPS_POTHOLE)]
+    if total >= 12 or major_count >= 6:
+        return DESI_QUIPS_HEAVY[idx_seed % len(DESI_QUIPS_HEAVY)]
+    if total <= 3:
+        return DESI_QUIPS_CALM[idx_seed % len(DESI_QUIPS_CALM)]
+    return DESI_QUIPS_MODERATE[idx_seed % len(DESI_QUIPS_MODERATE)]
+
+
 def format_batch_messages(
     qualified_alerts: list[dict],
-    ping_counts: dict[str, int],
-    total_pings_in_window: int,
-    window_start_sec: int,
     now_sec: int,
+    night_surge: bool = False,
 ) -> list[str]:
     """
-    Format a concise, cumulative Regional & Nearest-Major-City Telegram Digest
-    so readers can scan strictly the region/metro relevant to them in seconds.
+    Format a clean, public-facing Regional Traffic Digest:
+    - No "Waze", no "30-Min"/"2-Hr", no fetch counts, no "Compiled"/"condensed",
+      and zero `[...]` bracketed internal metadata.
+    - Full 1-line detail + Waze Map link for Accidents & Road Closures.
+    - Minor Hazards, Jams & Police rolled up into 1 clean line per City Hub
+      linking straight to that city on the live webpage.
     """
-    start_str = datetime.fromtimestamp(window_start_sec, tz=timezone.utc).astimezone(IST).strftime("%I:%M %p")
-    end_str = datetime.fromtimestamp(now_sec, tz=timezone.utc).astimezone(IST).strftime("%d %b %Y, %I:%M %p IST")
+    update_time_str = datetime.fromtimestamp(now_sec, tz=timezone.utc).astimezone(IST).strftime("%d %b %Y, %I:%M %p IST")
+    total_incidents = len(qualified_alerts)
 
-    total_qualified = len(qualified_alerts)
-    total_raw_segments = sum(int(e.get("segmentCount") or 1) for e in qualified_alerts)
-
-    # Build top-level category & regional summary counts
     by_type_parts = []
     for cat in ("ACCIDENT", "ROAD_CLOSED", "HAZARD", "JAM", "POLICE"):
         c = sum(1 for e in qualified_alerts if e.get("type") == cat)
@@ -1147,26 +1312,30 @@ def format_batch_messages(
         if r in by_region_map
     )
 
+    quip = html.escape(select_desi_road_quip(qualified_alerts, now_sec, night_surge=night_surge))
+    title = (
+        "🇮🇳 <b>India — Night Surge Traffic Alert</b>"
+        if night_surge
+        else "🇮🇳 <b>India — Regional Traffic Digest</b>"
+    )
+
     header_lines = [
-        "🇮🇳 <b>Waze India — 30-Min Regional Traffic Digest</b>",
-        f"🕒 <b>{start_str} – {end_str}</b> ({total_pings_in_window} fetches)",
-        f"📊 <b>{total_qualified} Compiled Incident{'s' if total_qualified != 1 else ''}</b>"
-        + (f" <i>(condensed from {total_raw_segments} reports)</i>" if total_raw_segments > total_qualified else ""),
+        title,
+        f"🕒 <b>Update as of {update_time_str}</b>",
+        f"📊 <b>{total_incidents} Active Incident{'s' if total_incidents != 1 else ''}</b>",
         " • ".join(by_type_parts),
         f"🗺 {reg_summary}",
-        "",
+        f"<i>{quip}</i>",
     ]
 
-    # Build regional -> nearest metro hub sections
     entry_blocks: list[str] = []
-    shown_count = 0
+    major_shown = 0
 
     for reg in REGION_ORDER:
         reg_events = by_region_map.get(reg)
         if not reg_events:
             continue
 
-        # Group within region by hubCity
         by_hub: dict[str, list[dict]] = {}
         for ev in reg_events:
             hub = ev.get("hubCity") or ev.get("city") or "Other"
@@ -1177,50 +1346,53 @@ def format_batch_messages(
 
         for hub in hub_order:
             hub_evs = by_hub[hub]
-            if shown_count >= MAX_DETAILED_PER_BATCH:
-                # Cumulative one-line summary for remaining hubs if batch is unusually large
-                types_short = ", ".join(
-                    f"{sum(1 for x in hub_evs if x['type'] == t)} {CATEGORY_META[t]['label'].lower()}"
-                    for t in CATEGORY_PRIORITY
-                    if any(x["type"] == t for x in hub_evs)
-                )
-                reg_lines.append(f"• <b>{html.escape(hub)} Area:</b> +{len(hub_evs)} more ({html.escape(types_short)})")
-                continue
+            hub_url = html.escape(build_public_hub_url(hub), quote=True)
+            majors = [e for e in hub_evs if e.get("type") in {"ACCIDENT", "ROAD_CLOSED"}]
+            minors = [e for e in hub_evs if e.get("type") not in {"ACCIDENT", "ROAD_CLOSED"}]
 
-            reg_lines.append(f"🏙 <b>{html.escape(hub)} Hub ({len(hub_evs)}):</b>")
-            for ev in hub_evs:
-                if shown_count >= MAX_DETAILED_PER_BATCH:
-                    rem_in_hub = len(hub_evs) - hub_evs.index(ev)
-                    reg_lines.append(f"   <i>…+{rem_in_hub} more in {html.escape(hub)}</i>")
+            reg_lines.append(f'🏙 <b><a href="{hub_url}">{html.escape(hub)}</a> ({len(hub_evs)}):</b>')
+
+            # 1. Full 1-line detail for Accidents & Road Closures (zero [...] tags!)
+            for ev in majors:
+                if major_shown >= MAX_MAJOR_LINES_PER_BATCH:
+                    rem_maj = len(majors) - majors.index(ev)
+                    reg_lines.append(f'  • <i>+{rem_maj} more road closure(s) — <a href="{hub_url}">view {html.escape(hub)} map ↗</a></i>')
                     break
 
-                shown_count += 1
-                meta = CATEGORY_META.get(ev["type"], {"icon": "⚠️", "label": ev["type"]})
-                street = html.escape(ev.get("street") or "Unnamed Road")
+                major_shown += 1
+                meta = CATEGORY_META.get(ev["type"], {"icon": "⛔", "label": "Alert"})
+                street = html.escape(ev.get("street") or f"{hub} Corridor")
                 sub = html.escape(ev.get("subtypeLabel") or meta["label"])
-                note = html.escape((ev.get("reportDescription") or "")[:110])
-                seg_n = int(ev.get("segmentCount") or 1)
                 lat = float(ev.get("lat") or 0.0)
                 lon = float(ev.get("lon") or 0.0)
                 live_url = html.escape(build_waze_live_map_url(lat, lon), quote=True)
+                reg_lines.append(f'  {meta["icon"]} <b>{sub}:</b> {street} — <a href="{live_url}">Map ↗</a>')
 
-                seg_tag = f" <i>[{seg_n} segs merged]</i>" if seg_n > 1 else ""
-                once_tag = " <i>[1x notice]</i>" if (ev.get("isLongTerm") or ev.get("type") == "HAZARD") else ""
-                line = f"  {meta['icon']} <b>{sub}:</b> {street}{seg_tag}{once_tag} — <a href=\"{live_url}\">Map ↗</a>"
-                if note and note.lower() not in {"due to construction works", "due to hazard", "due to event"}:
-                    line += f"\n      📝 <i>{note}</i>"
-                reg_lines.append(line)
+            # 2. Roll up minor Hazards, Jams & Police into 1 punchy summary line per city
+            if minors:
+                h_cnt = sum(1 for x in minors if x.get("type") == "HAZARD")
+                j_cnt = sum(1 for x in minors if x.get("type") == "JAM")
+                p_cnt = sum(1 for x in minors if x.get("type") == "POLICE")
+                parts = []
+                if h_cnt:
+                    parts.append(f"{h_cnt} road hazard{'s' if h_cnt > 1 else ''}")
+                if j_cnt:
+                    parts.append(f"{j_cnt} slow stretch{'es' if j_cnt > 1 else ''}")
+                if p_cnt:
+                    parts.append(f"{p_cnt} police check{'s' if p_cnt > 1 else ''}")
+                summary_txt = ", ".join(parts)
+                icon = "⚠️" if h_cnt else ("🚗" if j_cnt else "👮")
+                reg_lines.append(f'  {icon} {summary_txt} — <a href="{hub_url}">{html.escape(hub)} Digest ↗</a>')
 
         entry_blocks.append("\n".join(reg_lines))
 
-    # Pack into <= 3800-character Telegram HTML messages cleanly
     messages: list[str] = []
     current_msg = "\n".join(header_lines).strip()
 
     for block in entry_blocks:
         if len(current_msg) + len(block) + 4 > 3800 and current_msg:
             messages.append(current_msg)
-            current_msg = f"🇮🇳 <b>Waze India Digest (cont.)</b>\n\n{block}"
+            current_msg = f"🇮🇳 <b>India — Regional Traffic Digest (cont.)</b>\n\n{block}"
         else:
             current_msg = f"{current_msg}\n\n{block}"
 
@@ -1234,22 +1406,18 @@ def send_telegram_batch(
     token: str,
     chat_id: str,
     qualified_alerts: list[dict],
-    ping_counts: dict[str, int],
-    total_pings_in_window: int,
-    window_start_sec: int,
     now_sec: int,
+    night_surge: bool = False,
 ) -> bool:
     messages = format_batch_messages(
-        qualified_alerts,
-        ping_counts,
-        total_pings_in_window,
-        window_start_sec,
-        now_sec,
+        qualified_alerts=qualified_alerts,
+        now_sec=now_sec,
+        night_surge=night_surge,
     )
 
     if not token or not chat_id:
         print("\n" + "=" * 60)
-        print("[DRY RUN] Telegram credentials missing. Simulated 30-min regional digest:")
+        print("[DRY RUN] Telegram credentials missing. Simulated regional digest:")
         for m in messages:
             print(m)
             print("-" * 60)
@@ -1273,7 +1441,7 @@ def send_telegram_batch(
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "User-Agent": "WazeIndiaAlertsBot/2.1",
+                    "User-Agent": "IndiaTrafficDigest/3.0",
                 },
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
@@ -1292,7 +1460,7 @@ def send_telegram_batch(
             all_ok = False
 
     if all_ok:
-        print(f"[TELEGRAM] Sent 30-minute regional digest with {len(qualified_alerts)} compiled incident(s) ({len(messages)} msg).")
+        print(f"[TELEGRAM] Sent regional digest with {len(qualified_alerts)} incident(s) ({len(messages)} msg).")
     return all_ok
 
 
@@ -1362,7 +1530,6 @@ MOCK_POOL = [
 
 def build_mock_feed(fetch_index: int) -> dict:
     now_ms = int(time.time() * 1000)
-    # Simulate Waze rotating pothole UUID on later fetches at the exact same spot!
     alerts = []
     for item in MOCK_POOL:
         uid = f"mock-pune-pothole-v{fetch_index}" if item["uuid"] == "mock-pune-pothole" else item["uuid"]
@@ -1377,23 +1544,23 @@ def qualify_alerts_for_batch(
     min_occurrences: int = MIN_OCCURRENCES_IN_WINDOW,
 ) -> tuple[list[dict], dict[str, int]]:
     """
-    1. Still exists right now (`window_pings[-1]`).
-    2. Unexpired in the last 2 ping intervals (`window_pings[-2]` & `window_pings[-1]`).
-    3. Occurred >= `min_occurrences` (2) times in the 30-min window.
-    4. Not already suppressed in `notified_uuids` (covers one-time hazards & construction stretches).
+    2-Hour Qualification Rule:
+    1. Present in the very last fetch (`window_pings[-1]`).
+    2. Appeared >= `min_occurrences` (3) times across the 12-fetch (2-hour) window.
+    3. Not already in `notified_uuids` (covers 14d hazards & 90d construction stretches).
     """
-    if len(window_pings) < 2:
+    if not window_pings:
         return [], {}
 
     ping_sets = [set(p.get("uuids") or []) for p in window_pings]
-    unexpired_last_two = ping_sets[-1] & ping_sets[-2]
+    present_in_last_fetch = ping_sets[-1]
 
     ping_counts: dict[str, int] = {}
-    for u in unexpired_last_two:
+    for u in present_in_last_fetch:
         ping_counts[u] = sum(1 for s in ping_sets if u in s)
 
     qualified: list[dict] = []
-    for u in unexpired_last_two:
+    for u in present_in_last_fetch:
         if ping_counts[u] < min_occurrences:
             continue
         if u in notified_uuids:
@@ -1413,10 +1580,24 @@ def qualify_alerts_for_batch(
     return qualified, ping_counts
 
 
-def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
+def run_cycle(
+    use_mock: bool = False,
+    force_batch: bool = False,
+    now_override: int | None = None,
+) -> bool:
     state = load_state()
-    now_sec = int(time.time())
+    now_sec = now_override if now_override is not None else int(time.time())
     now_ms = now_sec * 1000
+
+    # 1. Check Weekly / Monthly / Indefinite Pause Switch
+    paused, active_scope = evaluate_pause_status(state, now_sec)
+    if paused and active_scope == "EVERYTHING":
+        until_ts = int(state.get("paused_until") or 0)
+        until_lbl = format_ist(until_ts * 1000) if until_ts else "manual resume"
+        print(f"[PAUSED] Everything paused until {until_lbl}. Skipping fetch & Telegram.")
+        save_state(state)
+        return True
+
     next_fetch_num = int(state.get("total_fetches") or 0) + 1
 
     try:
@@ -1439,11 +1620,13 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
     candidate_events = [e for e in prelim["events"] if is_telegram_candidate(e)]
     current_candidate_keys = sorted({e["trackingKey"] for e in candidate_events})
 
+    # Update rolling 7-day per-hub baseline for Night Quiet Time surge detection
+    record_weekly_hub_sample(state, candidate_events, now_sec)
+
     notified_uuids: dict[str, int] = {
         uid: int(ts) for uid, ts in (state.get("notified_uuids") or {}).items()
     }
 
-    # Seed pre-existing baseline (>60m old) on initial live run or first upgrade to v2 tracking keys
     if (not state.get("seeded") or not state.get("compiled_v2_seeded")) and not use_mock:
         seeded_count = 0
         for ev in candidate_events:
@@ -1453,13 +1636,9 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
                 seeded_count += 1
         state["seeded"] = True
         state["compiled_v2_seeded"] = True
-        # Reset in-flight old raw-UUID window pings cleanly on key-format upgrade
         state["window_pings"] = []
         state["recent_pings"] = []
-        print(
-            f"[INIT] Seeded {seeded_count} pre-existing compiled stretch/hazard key(s) (>60m old); "
-            f"tracking {len(candidate_events) - seeded_count} recent + all future incidents."
-        )
+        print(f"[INIT] Baseline seeded ({seeded_count} pre-existing items).")
 
     window_pings: list[dict] = list(state.get("window_pings") or [])
     recent_pings: list[dict] = list(state.get("recent_pings") or [])
@@ -1469,7 +1648,7 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
 
     ping_entry = {"timestamp": now_sec, "uuids": current_candidate_keys}
     window_pings.append(ping_entry)
-    recent_pings = (recent_pings + [ping_entry])[-max(BATCH_TARGET_PINGS, 6) :]
+    recent_pings = (recent_pings + [ping_entry])[-max(BATCH_TARGET_PINGS, 12) :]
 
     recent_sets = [set(p.get("uuids") or []) for p in recent_pings]
     occurrence_lookup: dict[str, int] = {}
@@ -1478,9 +1657,6 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
         occurrence_lookup[tk] = max(1, sum(1 for s in recent_sets if tk in s))
 
     payload = normalize_feed(raw_feed, occurrence_lookup=occurrence_lookup)
-    payload["pingCountInWindow"] = len(window_pings)
-    payload["batchTargetPings"] = BATCH_TARGET_PINGS
-    payload["batchWindowMinutes"] = BATCH_WINDOW_MINUTES
     write_webpage_payload(payload)
 
     alert_records: dict[str, dict] = dict(state.get("alert_records") or {})
@@ -1488,11 +1664,9 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
         if is_telegram_candidate(ev):
             tk = ev["trackingKey"]
             alert_records[tk] = to_compact_state_record(ev, now_sec)
-            # Refresh suppression timestamp while a already-notified hazard or construction stretch stays active!
             if tk in notified_uuids and (ev.get("type") == "HAZARD" or ev.get("isLongTerm")):
                 notified_uuids[tk] = now_sec
 
-    # Prune state records & suppression keys according to category TTL (14d hazards, 90d construction, 3d standard)
     pruned_notified: dict[str, int] = {}
     for tk, ts in notified_uuids.items():
         ttl = retention_ttl_for_key(tk, alert_records.get(tk))
@@ -1509,33 +1683,75 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
     elapsed_sec = now_sec - window_started_at
     is_batch_due = (
         len(window_pings) >= BATCH_TARGET_PINGS
-        or (len(window_pings) >= 2 and elapsed_sec >= (BATCH_WINDOW_MINUTES * 60 - 60))
-        or (force_batch and len(window_pings) >= 2)
+        or (len(window_pings) >= MIN_OCCURRENCES_IN_WINDOW and elapsed_sec >= (BATCH_WINDOW_MINUTES * 60 - 120))
+        or (force_batch and len(window_pings) >= 1)
     )
 
     stats = payload["compilationStats"]
     print(
         f"[{datetime.now(IST).strftime('%H:%M:%S IST')}] Fetch #{next_fetch_num}: "
-        f"{stats['compiledEvents']} compiled incidents (from {stats['rawEventsAfterBarricadeFilter']} raw, "
-        f"{stats['removedBarricades']} barricades removed) | ping {len(window_pings)}/{BATCH_TARGET_PINGS}."
+        f"{stats['activeIncidents']} active incidents ({stats['removedBarricades']} barricades hidden) "
+        f"| window {len(window_pings)}/{BATCH_TARGET_PINGS}."
     )
 
     if is_batch_due:
-        qualified, ping_counts = qualify_alerts_for_batch(
+        qualified, _ = qualify_alerts_for_batch(
             window_pings=window_pings,
             alert_records=alert_records,
             notified_uuids=notified_uuids,
-            min_occurrences=MIN_OCCURRENCES_IN_WINDOW,
+            min_occurrences=1 if force_batch and len(window_pings) < MIN_OCCURRENCES_IN_WINDOW else MIN_OCCURRENCES_IN_WINDOW,
         )
-        if qualified:
+
+        if paused and active_scope == "TELEGRAM_ONLY":
+            # Suppress items accrued while paused so resuming later doesn't dump stale alerts
+            for ev in qualified:
+                notified_uuids[ev["trackingKey"]] = now_sec
+            until_ts = int(state.get("paused_until") or 0)
+            until_lbl = format_ist(until_ts * 1000) if until_ts else "manual resume"
+            print(f"[PAUSED] Telegram alerts paused until {until_lbl} (webpage updated).")
+            state["last_batch_sent_at"] = now_sec
+            window_pings = []
+            window_started_at = now_sec
+
+        elif qualified and is_night_quiet_time(now_sec) and not force_batch:
+            # Night Quiet Time (22:00–07:00 IST): Strict surge-only (>250% 7d avg or >=15 thumbs-up)
+            emergencies = filter_night_surge_only(
+                qualified_alerts=qualified,
+                current_candidate_events=candidate_events,
+                weekly_samples=state.get("weekly_hub_samples") or [],
+            )
+            # Drop all routine overnight items completely so they never pile up at 07:00 IST
+            for ev in qualified:
+                if ev not in emergencies:
+                    notified_uuids[ev["trackingKey"]] = now_sec
+
+            if emergencies:
+                sent = send_telegram_batch(
+                    token=TELEGRAM_BOT_TOKEN,
+                    chat_id=TELEGRAM_CHAT_ID,
+                    qualified_alerts=emergencies,
+                    now_sec=now_sec,
+                    night_surge=True,
+                )
+                if sent:
+                    for ev in emergencies:
+                        notified_uuids[ev["trackingKey"]] = now_sec
+            else:
+                print(
+                    f"[QUIET TIME 22:00–07:00 IST] Dropped {len(qualified)} routine night incident(s); "
+                    "no >250% 7-day surge or >=15 thumbs-up emergency."
+                )
+            state["last_batch_sent_at"] = now_sec
+            window_pings = []
+            window_started_at = now_sec
+
+        elif qualified:
             sent = send_telegram_batch(
                 token=TELEGRAM_BOT_TOKEN,
                 chat_id=TELEGRAM_CHAT_ID,
                 qualified_alerts=qualified,
-                ping_counts=ping_counts,
-                total_pings_in_window=len(window_pings),
-                window_start_sec=window_started_at,
                 now_sec=now_sec,
+                night_surge=False,
             )
             if sent:
                 for ev in qualified:
@@ -1544,10 +1760,7 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
                 window_pings = []
                 window_started_at = now_sec
         else:
-            print(
-                f"[{datetime.now(IST).strftime('%H:%M:%S IST')}] [BATCH] 30-min window complete "
-                f"({len(window_pings)} fetches). 0 new compiled incidents needed notification."
-            )
+            print(f"[DIGEST] 2-hour window complete ({len(window_pings)} fetches). 0 new qualifying incidents.")
             state["last_batch_sent_at"] = now_sec
             window_pings = []
             window_started_at = now_sec
@@ -1563,11 +1776,7 @@ def run_cycle(use_mock: bool = False, force_batch: bool = False) -> bool:
 
 
 def run_test_digest_now(use_mock: bool = False) -> bool:
-    """
-    Fetch twice (30s apart) to verify active persistence across 2 pings and
-    immediately dispatch a live Regional Digest to Telegram, seeding older
-    baseline items cleanly in state.
-    """
+    """Immediate 2-ping live verification test (bypasses Night Quiet Time when manually invoked)."""
     state = load_state()
     now_sec = int(time.time())
     now_ms = now_sec * 1000
@@ -1584,11 +1793,11 @@ def run_test_digest_now(use_mock: bool = False) -> bool:
     p2 = normalize_feed(raw_2)
     write_webpage_payload(p2)
     cands_2 = {e["trackingKey"]: e for e in p2["events"] if is_telegram_candidate(e)}
+    record_weekly_hub_sample(state, list(cands_2.values()), now_sec_2)
 
     persisted_keys = set(cands_1.keys()) & set(cands_2.keys())
     persisted_events = [cands_2[k] for k in persisted_keys]
 
-    # Pick recent short-term live incidents (<3h old); fallback to top 8 newest short-term incidents
     recent = [
         e for e in persisted_events
         if not e.get("isLongTerm") and e.get("pubMillis") and (now_ms - int(e["pubMillis"])) <= 3 * 3600 * 1000
@@ -1607,17 +1816,14 @@ def run_test_digest_now(use_mock: bool = False) -> bool:
         )
     )
 
-    ping_counts = {e["trackingKey"]: 2 for e in recent}
     sent = False
     if recent:
         sent = send_telegram_batch(
             token=TELEGRAM_BOT_TOKEN,
             chat_id=TELEGRAM_CHAT_ID,
             qualified_alerts=recent,
-            ping_counts=ping_counts,
-            total_pings_in_window=2,
-            window_start_sec=now_sec,
             now_sec=now_sec_2,
+            night_surge=False,
         )
 
     notified_uuids: dict[str, int] = {
@@ -1650,8 +1856,27 @@ def run_test_digest_now(use_mock: bool = False) -> bool:
 
 
 def main() -> None:
+    run_mode_env = (os.getenv("RUN_MODE") or "").strip().lower()
+
+    # Handle 1-click pause/resume commands from CLI or GitHub Actions RUN_MODE
+    pause_actions = {
+        "pause_telegram_1_week",
+        "pause_telegram_1_month",
+        "pause_everything_1_week",
+        "pause_everything_1_month",
+        "resume_alerts_now",
+    }
+    for arg in sys.argv[1:]:
+        clean_arg = arg.lstrip("-").replace("-", "_").lower()
+        if clean_arg in pause_actions:
+            apply_pause_command(clean_arg)
+            return
+    if run_mode_env in pause_actions:
+        apply_pause_command(run_mode_env)
+        return
+
     run_once = "--once" in sys.argv
-    test_digest = "--test-digest" in sys.argv or (os.getenv("RUN_MODE") or "").lower() == "send_test_digest_now"
+    test_digest = "--test-digest" in sys.argv or run_mode_env == "send_test_digest_now"
     use_mock = "--mock" in sys.argv or (os.getenv("MOCK_MODE") or "").lower() == "true"
     force_batch = "--force-batch" in sys.argv or (os.getenv("FORCE_BATCH") or "").lower() == "true"
 
@@ -1671,9 +1896,9 @@ def main() -> None:
         return
 
     print("=" * 65)
-    print("🚦 Waze India Compiled Traffic & 30-Min Regional Digest Bot")
-    print(f"Mode: {'MOCK SIMULATION' if use_mock else 'LIVE PARTNER FEED'}")
-    print(f"Fetch Interval: {POLL_INTERVAL_SECONDS}s | Batch: Every {BATCH_WINDOW_MINUTES}m ({BATCH_TARGET_PINGS} pings)")
+    print("🇮🇳 India Traffic Digest — 2-Hour Regional Intelligence Service")
+    print(f"Fetch Interval: {POLL_INTERVAL_SECONDS}s | Digest Window: {BATCH_WINDOW_MINUTES}m ({BATCH_TARGET_PINGS} fetches)")
+    print(f"Night Quiet Time: {QUIET_START_HOUR_IST:02d}:00–{QUIET_END_HOUR_IST:02d}:00 IST (>{int(NIGHT_SURGE_MULTIPLIER*100)}% surge only)")
     print("=" * 65)
 
     while True:

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Waze India — Compiled Regional &amp; City Traffic Alerts</title>
+  <title>India Traffic Digest — Live Regional &amp; City Road Watch</title>
 
   <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
@@ -34,7 +34,7 @@
     }
 
     #sidebar {
-      width: 455px;
+      width: 460px;
       max-width: 100vw;
       height: 100%;
       background: #ffffff;
@@ -49,7 +49,7 @@
       padding: 15px 18px;
       background: #0f172a;
       color: #ffffff;
-      border-bottom: 2px solid #33ccff;
+      border-bottom: 2px solid #f97316;
     }
 
     .brand-row {
@@ -66,18 +66,18 @@
       gap: 10px;
     }
 
-    .waze-logo-badge {
-      background: #33ccff;
+    .india-logo-badge {
+      background: linear-gradient(135deg, #fb923c 0%, #f97316 50%, #10b981 100%);
       color: #0f172a;
       font-weight: 900;
-      font-size: 14px;
+      font-size: 13.5px;
       padding: 5px 9px;
       border-radius: 6px;
-      letter-spacing: -0.5px;
+      letter-spacing: -0.3px;
     }
 
     .brand-title {
-      font-size: 16px;
+      font-size: 16.5px;
       font-weight: 800;
       color: #ffffff;
       letter-spacing: -0.2px;
@@ -88,22 +88,29 @@
       color: #94a3b8;
     }
 
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
     .sync-btn {
       background: #1e293b;
       color: #e2e8f0;
       border: 1px solid #334155;
       border-radius: 6px;
-      padding: 5px 10px;
-      font-size: 11.5px;
+      padding: 5px 9px;
+      font-size: 11px;
       font-weight: 700;
       cursor: pointer;
       transition: all 0.15s ease;
       font-family: inherit;
+      white-space: nowrap;
     }
 
     .sync-btn:hover {
       background: #334155;
-      border-color: #33ccff;
+      border-color: #38bdf8;
       color: #ffffff;
     }
 
@@ -154,25 +161,92 @@
 
     .sync-meta-bar {
       margin-top: 5px;
-      font-size: 10.5px;
+      font-size: 11px;
       color: #94a3b8;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
+    }
+
+    .bookmark-link-btn {
+      background: transparent;
+      border: 1px solid #334155;
+      color: #38bdf8;
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s ease;
+    }
+
+    .bookmark-link-btn:hover {
+      background: #1e293b;
+      border-color: #38bdf8;
     }
 
     .compile-summary-strip {
-      background: #ecfeff;
-      border-bottom: 1px solid #bae6fd;
-      padding: 7px 18px;
+      background: #fffbeb;
+      border-bottom: 1px solid #fde68a;
+      padding: 8px 18px;
       font-size: 11px;
       font-weight: 600;
-      color: #0369a1;
+      color: #92400e;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+    }
+
+    .chai-pulse-text {
+      flex: 1;
+      line-height: 1.3;
+    }
+
+    .barricade-pill {
+      background: #fef3c7;
+      border: 1px solid #fcd34d;
+      color: #78350f;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .pinned-city-bar {
+      background: #f0f9ff;
+      border-bottom: 1px solid #bae6fd;
+      padding: 6px 18px;
+      font-size: 11px;
+      color: #0369a1;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
+    }
+
+    .pinned-city-bar.visible {
+      display: flex;
+    }
+
+    .pinned-jump-btn {
+      background: #0284c7;
+      color: #ffffff;
+      border: none;
+      border-radius: 5px;
+      padding: 3px 9px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .pinned-jump-btn:hover {
+      background: #0369a1;
     }
 
     .filter-panel {
@@ -186,7 +260,7 @@
 
     .filter-row-two {
       display: grid;
-      grid-template-columns: 1fr 1.15fr;
+      grid-template-columns: 1fr 1.25fr;
       gap: 8px;
     }
 
@@ -202,6 +276,34 @@
       color: #475569;
       text-transform: uppercase;
       letter-spacing: 0.04em;
+    }
+
+    .city-select-row {
+      display: flex;
+      gap: 5px;
+      align-items: stretch;
+    }
+
+    .pin-star-btn {
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 0 9px;
+      font-size: 15px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      color: #94a3b8;
+      flex-shrink: 0;
+    }
+
+    .pin-star-btn.pinned {
+      color: #f59e0b;
+      border-color: #fbbf24;
+      background: #fffbeb;
+    }
+
+    .pin-star-btn:hover {
+      border-color: #94a3b8;
     }
 
     .custom-select {
@@ -224,8 +326,8 @@
     }
 
     .custom-select:focus {
-      border-color: #33ccff;
-      box-shadow: 0 0 0 3px rgba(51, 204, 255, 0.25);
+      border-color: #0284c7;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.2);
     }
 
     .search-box {
@@ -242,8 +344,8 @@
     }
 
     .search-box:focus {
-      border-color: #33ccff;
-      box-shadow: 0 0 0 3px rgba(51, 204, 255, 0.25);
+      border-color: #0284c7;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.2);
     }
 
     .list-header {
@@ -310,8 +412,8 @@
     }
 
     .alert-card:hover {
-      border-color: #33ccff;
-      box-shadow: 0 4px 14px rgba(51, 204, 255, 0.18);
+      border-color: #38bdf8;
+      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.18);
       transform: translateY(-1px);
     }
 
@@ -371,15 +473,6 @@
       flex-wrap: wrap;
     }
 
-    .compiled-pill {
-      background: #e0f2fe;
-      color: #0369a1;
-      font-size: 10px;
-      font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 5px;
-    }
-
     .card-desc {
       font-size: 12px;
       color: #475569;
@@ -420,6 +513,15 @@
       background: #1e293b;
     }
 
+    .sidebar-footer {
+      padding: 7px 16px;
+      background: #f1f5f9;
+      border-top: 1px solid #e2e8f0;
+      font-size: 10.5px;
+      color: #64748b;
+      text-align: center;
+    }
+
     .waze-marker-pin {
       width: 34px;
       height: 34px;
@@ -454,7 +556,7 @@
 
     .popup-box {
       padding: 10px;
-      min-width: 250px;
+      min-width: 245px;
       font-family: inherit;
     }
 
@@ -550,35 +652,44 @@
     <div class="header">
       <div class="brand-row">
         <div class="brand-left">
-          <div class="waze-logo-badge">WAZE</div>
+          <div class="india-logo-badge">IN</div>
           <div>
-            <div class="brand-title">India Compiled Traffic Digest</div>
-            <div class="brand-sub">Grouped by Region &amp; Nearest Major City Hub</div>
+            <div class="brand-title">India Traffic Digest</div>
+            <div class="brand-sub">Regional &amp; City Highway Watch</div>
           </div>
         </div>
-        <button class="sync-btn" onclick="fetchLiveAlerts(true)" title="Refresh alerts from server">↻ Sync</button>
+        <div class="header-actions">
+          <button class="sync-btn" onclick="fetchLiveAlerts(true)" title="Refresh road updates">↻ Refresh</button>
+        </div>
       </div>
 
       <div class="live-status">
         <span class="status-indicator" id="feed-status-indicator">
           <span class="pulse-dot" id="feed-pulse-dot"></span>
-          <span id="feed-status-text">Connecting to live feed...</span>
+          <span id="feed-status-text">Live Compiled Feed</span>
         </span>
         <span id="ist-clock" style="font-weight: 700; color: #38bdf8;">--:-- IST</span>
       </div>
 
       <div class="sync-meta-bar">
-        <span id="last-updated-label">Synced: --</span>
-        <span id="batch-window-label">30m Regional Digest</span>
+        <span id="last-updated-label">Last update as of --</span>
+        <button class="bookmark-link-btn" id="bookmark-btn" onclick="copyShareableViewUrl()" title="Copy a direct bookmarkable link to your selected City or Region">🔖 Bookmark / Share View</button>
       </div>
     </div>
 
+    <!-- Public Chai-o-Meter Road Pulse + Barricades Removed -->
     <div class="compile-summary-strip" id="compile-summary-strip">
-      <span>✨ Deduplicating segments &amp; hiding barricades...</span>
+      <span class="chai-pulse-text" id="chai-meter-text">☕ Brewing road status across India...</span>
+      <span class="barricade-pill" id="barricades-pill">🚫 -- barricades removed</span>
+    </div>
+
+    <!-- Quick Pinned Home City Shortcut Bar -->
+    <div class="pinned-city-bar" id="pinned-city-bar">
+      <span id="pinned-city-text">⭐ Home City: --</span>
+      <button class="pinned-jump-btn" onclick="jumpToPinnedCity()">Jump to My City</button>
     </div>
 
     <div class="filter-panel">
-      <!-- Region + Nearest Major City Hub Row -->
       <div class="filter-row-two">
         <div class="filter-group">
           <label class="filter-label" for="region-select">1. Region / Zone</label>
@@ -595,21 +706,23 @@
 
         <div class="filter-group">
           <label class="filter-label" for="city-select">2. Nearest Major City</label>
-          <select id="city-select" class="custom-select" onchange="onHubChange()">
-            <option value="ALL">All Major Hubs</option>
-          </select>
+          <div class="city-select-row">
+            <select id="city-select" class="custom-select" onchange="onHubChange()">
+              <option value="ALL">All Major Hubs</option>
+            </select>
+            <button class="pin-star-btn" id="pin-city-btn" onclick="togglePinCurrentCity()" title="Pin selected city as your Home City">☆</button>
+          </div>
         </div>
       </div>
 
-      <!-- Report Type / Horizon Dropdown -->
       <div class="filter-group">
-        <label class="filter-label" for="report-type-select">3. Incident Category</label>
+        <label class="filter-label" for="report-type-select">3. Road Category</label>
         <select id="report-type-select" class="custom-select" onchange="resetAndApplyFilters(false)">
-          <option value="LIVE_SHORT_TERM">⚡ Live Short-Term Incidents Only (Recommended)</option>
-          <option value="ALL">📋 Show All Compiled Reports (incl. Construction)</option>
+          <option value="LIVE_SHORT_TERM">⚡ Live Road Incidents Only (Recommended)</option>
+          <option value="ALL">📋 Show All Reports (incl. Roadworks)</option>
           <option value="ACCIDENT">💥 Accidents</option>
           <option value="ROAD_CLOSED">⛔ All Road Closures</option>
-          <option value="LONG_TERM_CONSTRUCTION">🏗️ Long-Term Construction Stretches</option>
+          <option value="LONG_TERM_CONSTRUCTION">🏗️ Long-Term Roadworks &amp; Stretches</option>
           <option value="HAZARD">⚠️ Hazards &amp; Potholes</option>
           <option value="JAM">🚗 Standstill Traffic Corridors</option>
           <option value="POLICE">👮 Police</option>
@@ -622,11 +735,15 @@
     </div>
 
     <div class="list-header">
-      <span id="list-label">Compiled Incidents</span>
+      <span id="list-label">India — Traffic Digest</span>
       <span class="badge-count" id="active-count">0</span>
     </div>
 
     <div class="alerts-container" id="alerts-container"></div>
+
+    <div class="sidebar-footer">
+      Concept &amp; Product by <b>McLaren</b> &bull; Engineered with <b>Antigravity AI</b>
+    </div>
   </aside>
 
   <main id="map"></main>
@@ -637,13 +754,13 @@
   <script>
     const map = L.map('map', { zoomControl: true, preferCanvas: true }).setView([21.1458, 79.0882], 5);
 
-    // Official Waze WorldTiles Server: https://worldtiles{1-4}.waze.com/tiles/{z}/{x}/{y}.png
+    // Required © Waze map tile attribution retained in map corner
     L.tileLayer('https://worldtiles{s}.waze.com/tiles/{z}/{x}/{y}.png', {
       subdomains: ['1', '2', '3', '4'],
       minZoom: 3,
       maxZoom: 18,
       detectRetina: false,
-      attribution: '&copy; <a href="https://www.waze.com/livemap" target="_blank" rel="noopener">Waze</a> &bull; Partnership Hub'
+      attribution: '&copy; <a href="https://www.waze.com/livemap" target="_blank" rel="noopener">Waze</a>'
     }).addTo(map);
 
     const polylinesLayer = L.layerGroup().addTo(map);
@@ -706,17 +823,64 @@
       "Northeast India": [26.1445, 91.7362, 7]
     };
 
+    // Rotating Desi Commuter Road Quips for the public Chai-o-Meter strip
+    const CHAI_QUIPS = {
+      calm: [
+        "☕ Chai-o-Meter: Suspiciously clear roads—check if today is a surprise holiday!",
+        "🟢 Smooth highway breeze—your horn can take a well-earned nap right now.",
+        "🫖 Calmer than a 6 AM Sunday filter-kaapi drive in this zone."
+      ],
+      pothole: [
+        "🌕 Lunar-crater patrol active—free suspension workout courtesy of local potholes.",
+        "🕳️ Pothole obstacle course ahead—guard your tyres & wheel alignment!",
+        "🚧 Road hazards logged below—dodge smart and save your shock absorbers."
+      ],
+      moderate: [
+        "☕ Chai-o-Meter: Classic rush—delays currently measured in cups of cutting chai.",
+        "🛺 Moving at majestic GT Road baraat pace on busy stretches—keep a 10m buffer.",
+        "📻 Standard Desi traffic—queue up two extra songs before the next junction."
+      ],
+      heavy: [
+        "🔥 Peak Chakka-Jam energy—commuters practically attending standups from the flyover!",
+        "☕ Chai-o-Meter maxed: brew a full flask before merging onto main corridors.",
+        "🐢 Slower than a Monday rush queue at Dadar—check alternate routes below."
+      ]
+    };
+
     const PAGE_SIZE = 120;
     let visibleCardLimit = PAGE_SIZE;
     let liveEvents = [];
     let currentFiltered = [];
     let lastUpdatedMillis = 0;
+    let pendingUrlHub = null;
 
-    // Restore saved user location preferences
-    try {
-      const savedReg = localStorage.getItem('waze_india_region');
-      if (savedReg) document.getElementById('region-select').value = savedReg;
-    } catch (_) {}
+    // Parse shareable URL params (?hub=Bengaluru or ?region=West+India) first, fallback to localStorage
+    (function initLocationPreferences() {
+      const params = new URLSearchParams(window.location.search);
+      const urlRegion = params.get('region');
+      const urlHub = params.get('hub') || params.get('city');
+
+      if (urlRegion) {
+        const regSel = document.getElementById('region-select');
+        if (Array.from(regSel.options).some(o => o.value === urlRegion)) {
+          regSel.value = urlRegion;
+        }
+      } else {
+        try {
+          const savedReg = localStorage.getItem('itd_region');
+          if (savedReg) document.getElementById('region-select').value = savedReg;
+        } catch (_) {}
+      }
+
+      if (urlHub) {
+        pendingUrlHub = urlHub;
+      } else {
+        try {
+          const savedHub = localStorage.getItem('itd_hub');
+          if (savedHub && savedHub !== 'ALL') pendingUrlHub = savedHub;
+        } catch (_) {}
+      }
+    })();
 
     function escapeHtml(str) {
       return String(str ?? '')
@@ -750,6 +914,100 @@
       }) + " IST";
     }
 
+    function syncUrlAndDocumentTitle() {
+      const reg = document.getElementById('region-select').value;
+      const hub = document.getElementById('city-select').value;
+      const params = new URLSearchParams();
+      if (hub && hub !== 'ALL') {
+        params.set('hub', hub);
+      } else if (reg && reg !== 'ALL') {
+        params.set('region', reg);
+      }
+      const qs = params.toString();
+      const newUrl = window.location.pathname + (qs ? `?${qs}` : '');
+      try { window.history.replaceState(null, '', newUrl); } catch (_) {}
+
+      const scopeTitle = hub !== 'ALL' ? hub : (reg !== 'ALL' ? reg : 'India');
+      document.title = `${scopeTitle} — India Traffic Digest`;
+    }
+
+    async function copyShareableViewUrl() {
+      syncUrlAndDocumentTitle();
+      const btn = document.getElementById('bookmark-btn');
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        btn.textContent = '✓ Link Copied!';
+      } catch (_) {
+        btn.textContent = '✓ URL Ready in Address Bar';
+      }
+      setTimeout(() => { btn.textContent = '🔖 Bookmark / Share View'; }, 2200);
+    }
+
+    function getPinnedCity() {
+      try { return localStorage.getItem('itd_pinned_city') || ''; } catch (_) { return ''; }
+    }
+
+    function refreshPinUi() {
+      const pinned = getPinnedCity();
+      const currentHub = document.getElementById('city-select').value;
+      const starBtn = document.getElementById('pin-city-btn');
+      const bar = document.getElementById('pinned-city-bar');
+      const barTxt = document.getElementById('pinned-city-text');
+
+      const isCurrentPinned = Boolean(pinned && currentHub === pinned);
+      starBtn.classList.toggle('pinned', isCurrentPinned);
+      starBtn.textContent = isCurrentPinned ? '★' : '☆';
+      starBtn.title = isCurrentPinned ? `Unpin ${pinned}` : 'Pin selected city as your Home City';
+
+      if (pinned && currentHub !== pinned) {
+        const count = liveEvents.filter(e => e.hubCity === pinned && !e.isLongTerm).length;
+        barTxt.innerHTML = `⭐ <b>${escapeHtml(pinned)}:</b> ${count} live incident${count === 1 ? '' : 's'}`;
+        bar.classList.add('visible');
+      } else {
+        bar.classList.remove('visible');
+      }
+    }
+
+    function togglePinCurrentCity() {
+      const currentHub = document.getElementById('city-select').value;
+      if (!currentHub || currentHub === 'ALL') {
+        alert('Select a city from "2. Nearest Major City" first to pin it as your Home City!');
+        return;
+      }
+      const existing = getPinnedCity();
+      try {
+        if (existing === currentHub) localStorage.removeItem('itd_pinned_city');
+        else localStorage.setItem('itd_pinned_city', currentHub);
+      } catch (_) {}
+      refreshPinUi();
+    }
+
+    function jumpToPinnedCity() {
+      const pinned = getPinnedCity();
+      if (!pinned) return;
+      document.getElementById('region-select').value = 'ALL';
+      rebuildDropdowns(window.__LAST_PAYLOAD__ || {});
+      document.getElementById('city-select').value = pinned;
+      onHubChange();
+    }
+
+    function updateChaiMeter() {
+      const el = document.getElementById('chai-meter-text');
+      if (!el) return;
+      const liveShort = currentFiltered.filter(e => !e.isLongTerm);
+      const count = liveShort.length;
+      const haz = liveShort.filter(e => e.type === 'HAZARD').length;
+      const jamsAndClosures = liveShort.filter(e => e.type === 'JAM' || e.type === 'ROAD_CLOSED' || e.type === 'ACCIDENT').length;
+
+      const seed = Math.floor(Date.now() / 600000);
+      let pool = CHAI_QUIPS.moderate;
+      if (count <= 2) pool = CHAI_QUIPS.calm;
+      else if (haz >= 4 && haz > jamsAndClosures) pool = CHAI_QUIPS.pothole;
+      else if (count >= 20 || jamsAndClosures >= 12) pool = CHAI_QUIPS.heavy;
+
+      el.textContent = pool[seed % pool.length];
+    }
+
     const pinIconCache = {};
     function getPinIcon(type) {
       if (!pinIconCache[type]) {
@@ -767,9 +1025,21 @@
 
     function rebuildDropdowns(payload) {
       const regSelect = document.getElementById('region-select');
-      const selectedReg = regSelect.value || 'ALL';
-      const regCounts = payload?.regionCounts || {};
+      let selectedReg = regSelect.value || 'ALL';
 
+      // If URL specified a hub directly (`?hub=Bengaluru`), auto-align region if needed
+      if (pendingUrlHub) {
+        const matchEv = liveEvents.find(e => (e.hubCity || '').toLowerCase() === pendingUrlHub.toLowerCase());
+        if (matchEv) {
+          pendingUrlHub = matchEv.hubCity;
+          if (selectedReg !== 'ALL' && matchEv.region !== selectedReg) {
+            selectedReg = 'ALL';
+            regSelect.value = 'ALL';
+          }
+        }
+      }
+
+      const regCounts = payload?.regionCounts || {};
       Array.from(regSelect.options).forEach(opt => {
         if (opt.value === 'ALL') {
           opt.textContent = `All India (${liveEvents.length})`;
@@ -779,16 +1049,9 @@
         }
       });
 
-      // Filter hubs to the chosen region so the city dropdown is focused & relevant
       const citySelect = document.getElementById('city-select');
-      let prevHub = citySelect.value || 'ALL';
-      try {
-        if (!citySelect.dataset.initialized) {
-          const savedHub = localStorage.getItem('waze_india_hub');
-          if (savedHub) prevHub = savedHub;
-          citySelect.dataset.initialized = '1';
-        }
-      } catch (_) {}
+      let prevHub = pendingUrlHub || citySelect.value || 'ALL';
+      pendingUrlHub = null;
 
       const hubMap = new Map();
       liveEvents.forEach(ev => {
@@ -802,7 +1065,7 @@
         ? liveEvents.length
         : liveEvents.filter(e => e.region === selectedReg).length;
 
-      citySelect.innerHTML = `<option value="ALL">All Major Hubs (${totalInReg})</option>`;
+      citySelect.innerHTML = `<option value="ALL">All Major Cities (${totalInReg})</option>`;
       sortedHubs.forEach(([hub, count]) => {
         const opt = document.createElement('option');
         opt.value = hub;
@@ -811,7 +1074,6 @@
       });
       citySelect.value = (prevHub !== 'ALL' && hubMap.has(prevHub)) ? prevHub : 'ALL';
 
-      // Update Category counts scoped to current Region + Hub
       const activeHub = citySelect.value;
       const scoped = liveEvents.filter(e =>
         (selectedReg === 'ALL' || e.region === selectedReg) &&
@@ -825,11 +1087,11 @@
       const typeSelect = document.getElementById('report-type-select');
       const prevType = typeSelect.value || 'LIVE_SHORT_TERM';
       const labels = {
-        LIVE_SHORT_TERM: `⚡ Live Short-Term Incidents Only (${cLive})`,
-        ALL: `📋 All Compiled Reports (${scoped.length})`,
+        LIVE_SHORT_TERM: `⚡ Live Road Incidents Only (${cLive})`,
+        ALL: `📋 All Reports incl. Roadworks (${scoped.length})`,
         ACCIDENT: `💥 Accidents (${cByType('ACCIDENT')})`,
         ROAD_CLOSED: `⛔ All Road Closures (${cByType('ROAD_CLOSED')})`,
-        LONG_TERM_CONSTRUCTION: `🏗️ Long-Term Construction Stretches (${cLong})`,
+        LONG_TERM_CONSTRUCTION: `🏗️ Long-Term Roadworks (${cLong})`,
         HAZARD: `⚠️ Hazards & Potholes (${cByType('HAZARD')})`,
         JAM: `🚗 Standstill Traffic Corridors (${cByType('JAM')})`,
         POLICE: `👮 Police (${cByType('POLICE')})`
@@ -845,35 +1107,31 @@
       const dot = document.getElementById('feed-pulse-dot');
       const statusText = document.getElementById('feed-status-text');
       const updatedLabel = document.getElementById('last-updated-label');
-      const batchLabel = document.getElementById('batch-window-label');
-      const strip = document.getElementById('compile-summary-strip');
+      const barricadesPill = document.getElementById('barricades-pill');
 
       const stale = Boolean(fetchFailed || (payload && payload.isStale));
       const lastGoodMs = payload?.lastGoodAtMillis || payload?.updatedAtMillis;
 
+      // Rule 1: Keep "Live Compiled Feed" and hide incident count in brackets
       if (stale) {
         indicator.classList.add('stale');
         dot.classList.add('stale');
-        statusText.textContent = `Data Stale • Last Good ${formatShortIST(lastGoodMs)}`;
+        statusText.textContent = 'Live Compiled Feed (Updating...)';
       } else {
         indicator.classList.remove('stale');
         dot.classList.remove('stale');
-        statusText.textContent = `Live Compiled Feed (${liveEvents.length.toLocaleString()} incidents)`;
+        statusText.textContent = 'Live Compiled Feed';
       }
 
-      if (payload?.updatedAtMillis) {
-        updatedLabel.textContent = `Synced: ${formatShortIST(payload.updatedAtMillis)}`;
-      }
-      if (payload?.pingCountInWindow && payload?.batchTargetPings) {
-        batchLabel.textContent = `Telegram Digest: Ping ${payload.pingCountInWindow}/${payload.batchTargetPings} (30m)`;
+      // Rule 3: Rename Synced time to "Last update as of ..."
+      if (lastGoodMs) {
+        updatedLabel.textContent = `Last update as of ${formatShortIST(lastGoodMs)}`;
       }
 
-      const st = payload?.compilationStats;
-      if (st && strip) {
-        strip.innerHTML = `
-          <span>✨ <b>${st.compiledEvents}</b> compiled from <b>${st.rawEventsAfterBarricadeFilter + st.removedBarricades}</b> raw reports</span>
-          <span>🚫 <b>${st.removedBarricades}</b> barricades removed</span>
-        `;
+      // Rule 6: Keep barricades removed pill
+      const removed = payload?.barricadesRemoved ?? payload?.compilationStats?.removedBarricades;
+      if (typeof removed === 'number' && barricadesPill) {
+        barricadesPill.textContent = `🚫 ${removed} barricades removed`;
       }
     }
 
@@ -883,7 +1141,6 @@
       const lon = Number(alert.lon);
       const liveMapUrl = `https://www.waze.com/live-map/directions?to=ll.${lat}%2C${lon}`;
       const appUrl = `https://waze.com/ul?ll=${lat},${lon}&navigate=yes`;
-      const segs = Number(alert.segmentCount || 1);
 
       return `
         <div class="popup-box">
@@ -894,12 +1151,12 @@
           <div class="popup-location">📍 ${escapeHtml(alert.city)} &bull; ${escapeHtml(alert.region || '')}</div>
           <div class="popup-description">${escapeHtml(alert.desc)}</div>
           <div class="popup-wazer-info">
-            <span>🔗 <b>${segs}</b> segment${segs === 1 ? '' : 's'}</span>
-            <span>👍 <b>${Number(alert.thumbsUp || 0)}</b> • 🕒 ${escapeHtml(formatRelativeTime(alert.pubMillis))}</span>
+            <span>${alert.isLongTerm ? '🏗️ Ongoing roadworks' : '⚡ Active report'}</span>
+            <span>${alert.thumbsUp ? `👍 <b>${Number(alert.thumbsUp)}</b> &bull; ` : ''}🕒 ${escapeHtml(formatRelativeTime(alert.pubMillis))}</span>
           </div>
           <div class="popup-actions">
-            <a href="${liveMapUrl}" target="_blank" rel="noopener" class="popup-btn btn-waze-livemap">Waze Live Map ↗</a>
-            <a href="${appUrl}" target="_blank" rel="noopener" class="popup-btn btn-waze-app">Open in App ↗</a>
+            <a href="${liveMapUrl}" target="_blank" rel="noopener" class="popup-btn btn-waze-livemap">View on Map ↗</a>
+            <a href="${appUrl}" target="_blank" rel="noopener" class="popup-btn btn-waze-app">Navigate ↗</a>
           </div>
         </div>
       `;
@@ -949,8 +1206,8 @@
         container.innerHTML = `
           <div style="text-align: center; padding: 40px 20px; color: #64748b; font-size: 13px;">
             <div style="font-size: 28px; margin-bottom: 8px;">✅</div>
-            <strong>No matching alerts in this view</strong><br>
-            Switch Category to "All Compiled Reports" or choose another City Hub / Region.
+            <strong>All clear in this view!</strong><br>
+            Switch Category to "All Reports incl. Roadworks" or pick another City / Region.
           </div>
         `;
         return;
@@ -967,12 +1224,11 @@
           const totalInHub = currentFiltered.filter(x => `${x.hubCity || x.city} • ${x.region || 'India'}` === hubTitle).length;
           const banner = document.createElement('div');
           banner.className = 'hub-group-banner';
-          banner.innerHTML = `<span>🏙 ${escapeHtml(alert.hubCity || alert.city)} Hub</span><span class="sub">${escapeHtml(alert.region || '')} • ${totalInHub} alert${totalInHub === 1 ? '' : 's'}</span>`;
+          banner.innerHTML = `<span>🏙 ${escapeHtml(alert.hubCity || alert.city)}</span><span class="sub">${escapeHtml(alert.region || '')} • ${totalInHub} update${totalInHub === 1 ? '' : 's'}</span>`;
           frag.appendChild(banner);
         }
 
         const cfg = CATEGORIES[alert.type] || CATEGORIES.HAZARD;
-        const segs = Number(alert.segmentCount || 1);
 
         const card = document.createElement('div');
         card.className = 'alert-card';
@@ -989,11 +1245,10 @@
             </div>
             <div class="card-city">
               <span>📍 ${escapeHtml(alert.city)}</span>
-              ${segs > 1 ? `<span class="compiled-pill">🔗 ${segs} reports merged</span>` : ''}
             </div>
             <div class="card-desc">${escapeHtml(alert.desc)}</div>
             <div class="card-meta">
-              <span class="wazer-community">${alert.isLongTerm ? '🏗️ Long-term stretch' : '⚡ Live incident'}${alert.thumbsUp ? ` &bull; 👍 ${Number(alert.thumbsUp)}` : ''}</span>
+              <span class="wazer-community">${alert.isLongTerm ? '🏗️ Ongoing roadworks' : '⚡ Live road report'}${alert.thumbsUp ? ` &bull; 👍 ${Number(alert.thumbsUp)}` : ''}</span>
               <span>🕒 ${escapeHtml(formatRelativeTime(alert.pubMillis))}</span>
             </div>
           </div>
@@ -1016,7 +1271,7 @@
         const moreBtn = document.createElement('button');
         moreBtn.className = 'load-more-btn';
         const rem = currentFiltered.length - visibleCardLimit;
-        moreBtn.textContent = `Show More Compiled Reports (${rem.toLocaleString()} remaining)`;
+        moreBtn.textContent = `Show More Road Updates (${rem.toLocaleString()} remaining)`;
         moreBtn.onclick = () => {
           visibleCardLimit += PAGE_SIZE;
           renderSidebarCards();
@@ -1031,8 +1286,8 @@
       const reg = document.getElementById('region-select').value;
       document.getElementById('city-select').value = 'ALL';
       try {
-        localStorage.setItem('waze_india_region', reg);
-        localStorage.setItem('waze_india_hub', 'ALL');
+        localStorage.setItem('itd_region', reg);
+        localStorage.setItem('itd_hub', 'ALL');
       } catch (_) {}
       rebuildDropdowns(window.__LAST_PAYLOAD__ || {});
       visibleCardLimit = PAGE_SIZE;
@@ -1041,7 +1296,7 @@
 
     function onHubChange() {
       const hub = document.getElementById('city-select').value;
-      try { localStorage.setItem('waze_india_hub', hub); } catch (_) {}
+      try { localStorage.setItem('itd_hub', hub); } catch (_) {}
       rebuildDropdowns(window.__LAST_PAYLOAD__ || {});
       visibleCardLimit = PAGE_SIZE;
       applyFilters(true);
@@ -1077,7 +1332,6 @@
         return matchesReg && matchesHub && matchesType && matchesSearch;
       });
 
-      // Group cards cleanly by Hub City -> Priority -> Recency when browsing a region
       currentFiltered.sort((a, b) => {
         if (selectedHub === "ALL" && a.hubCity !== b.hubCity) {
           return (a.hubCity || '').localeCompare(b.hubCity || '');
@@ -1086,8 +1340,14 @@
       });
 
       document.getElementById('active-count').textContent = currentFiltered.length.toLocaleString();
-      const scopeName = selectedHub !== 'ALL' ? `${selectedHub} Hub` : (selectedReg !== 'ALL' ? selectedReg : 'India');
-      document.getElementById('list-label').textContent = `${scopeName} — Compiled Reports`;
+
+      // Rule 7: Rename "India — Compiled Reports" to "India — Traffic Digest"
+      const scopeName = selectedHub !== 'ALL' ? selectedHub : (selectedReg !== 'ALL' ? selectedReg : 'India');
+      document.getElementById('list-label').textContent = `${scopeName} — Traffic Digest`;
+
+      syncUrlAndDocumentTitle();
+      refreshPinUi();
+      updateChaiMeter();
 
       if (flyToArea) {
         if (selectedHub !== "ALL" && currentFiltered.length > 0) {
